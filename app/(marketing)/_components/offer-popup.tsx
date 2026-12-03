@@ -13,17 +13,29 @@ export type PopupPlan = {
   featured?: boolean;
 };
 
-const STORAGE_KEY = "hrs_offer_popup_dismissed_at";
 const SNOOZE_MS = 24 * 60 * 60 * 1000; // show again after a day, not on every visit
 const OPEN_DELAY_MS = 1700; // after the page loader has faded
 
 /**
- * The festive-offer popup shown shortly after the landing page opens. A native <dialog> opened
+ * The offer popup shown shortly after the landing page opens. A native <dialog> opened
  * with showModal(), so focus is trapped inside, Esc closes it, and the page behind is inert —
- * no hand-rolled focus management. Dismissal is remembered per browser for a day.
+ * no hand-rolled focus management. Dismissal is remembered per browser (and per offer) for a day.
  */
-export function OfferPopup({ offerName, plans, claimHref }: { offerName: string; plans: PopupPlan[]; claimHref: string }) {
+export function OfferPopup({
+  offerId,
+  offerName,
+  blurb,
+  plans,
+  claimHref,
+}: {
+  offerId: string;
+  offerName: string;
+  blurb: string;
+  plans: PopupPlan[];
+  claimHref: string;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
+  const STORAGE_KEY = `hrs_offer_popup_dismissed_at:${offerId}`;
 
   useEffect(() => {
     let dismissedAt = 0;
@@ -39,7 +51,7 @@ export function OfferPopup({ offerName, plans, claimHref }: { offerName: string;
       if (d && !d.open) d.showModal();
     }, OPEN_DELAY_MS);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [STORAGE_KEY]);
 
   function remember() {
     try {
@@ -79,13 +91,13 @@ export function OfferPopup({ offerName, plans, claimHref }: { offerName: string;
           <X className="size-4" aria-hidden />
         </button>
         <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
-          <Sparkles className="size-3.5" aria-hidden /> Limited festive offer
+          <Sparkles className="size-3.5" aria-hidden /> Limited-time offer
         </p>
         <h2 id="offer-popup-title" className="mt-4 pr-8 text-[26px] font-semibold leading-tight tracking-[-0.02em] sm:text-[32px]">
           {offerName}
         </h2>
         <p className="mt-2 text-[15px] text-white/90">
-          Celebrate Dashain and Tihar with a new system for your restaurant or hotel — and save on your first year.
+          {blurb}
         </p>
       </div>
 

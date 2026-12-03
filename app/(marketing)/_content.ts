@@ -22,10 +22,16 @@ export const whatsappLink = (text: string) => `https://wa.me/${SALES_NUMBER}?tex
 /** Length of the free trial offered before buying — shown in the hero, pricing, FAQ and popup. */
 export const TRIAL = "7-day free trial";
 
-/** The festive campaign shown in the ribbon and on the pricing cards. Set to null to end it. */
-export const OFFER: { name: string; short: string } | null = {
-  name: "Dashain–Tihar Offer",
-  short: "Dashain–Tihar offer",
+/**
+ * The campaign shown in the ribbon, popup and on the pricing cards. Set to null to end it.
+ * `id` keys the popup's "dismissed" memory — give each new campaign a new id so visitors who
+ * closed the previous popup still see this one.
+ */
+export const OFFER: { id: string; name: string; short: string; blurb: string } | null = {
+  id: "new-year-2027",
+  name: "New Year Offer",
+  short: "New Year offer",
+  blurb: "Start the new year with a new system for your restaurant or hotel — and save on your first year.",
 };
 
 export type Plan = {
