@@ -246,7 +246,9 @@ export default async function LandingPage() {
       <PageLoader />
       {OFFER && (
         <OfferPopup
+          offerId={OFFER.id}
           offerName={OFFER.name}
+          blurb={OFFER.blurb}
           claimHref={whatsappLink(offerEnquiry())}
           plans={PLANS.map((p) => ({
             name: p.name,
@@ -1216,7 +1218,7 @@ function Contact() {
           id="contact-title"
           eyebrow="Contact"
           title="Talk to us about your restaurant or hotel"
-          body="Ask for a free demo, get help choosing between Basic and Pro, or claim the festive offer. We'll set everything up for you."
+          body="Ask for a free demo, get help choosing between Basic and Pro, or claim the New Year offer. We'll set everything up for you."
         />
 
         <div className="grid gap-5 md:grid-cols-3">
