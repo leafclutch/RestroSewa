@@ -40,6 +40,24 @@ export async function getActiveNotifications(
   restaurantId: string,
   viewer: NotificationViewer
 ): Promise<NotificationRow[]> {
+  // The panel is a QUEUE OF THINGS TO ACKNOWLEDGE — a guest is waiting on each one.
+  // Everything else (new_order, order_cancelled, payment_received, legacy
+  // order_ready) is an FYI: it happened, nobody has to accept it, and a row you can
+  // only tick off is a row that wastes the staff member's time.
+  //
+  // They still exist as notification rows, and they still ring phones. That is not a
+  // contradiction: "should this appear in a list?" and "is this worth waking someone
+  // for?" are different questions and are allowed different answers. A chef with
+  // their hands full needs the buzz; nobody needs a list of every order ever placed.
+  //
+  // The type filter MUST run in the query, not in JS afterwards. Nothing ever
+  // completes those FYI rows, so they pile up in status "new" forever — and
+  // PostgREST caps a response at 1000 rows. With the oldest-first order below, a
+  // busy restaurant's 1000-row page filled up with weeks-old new_order rows and the
+  // actual activation request (always the NEWEST row) was cut off: the push rang,
+  // but the bell on every device stayed empty.
+  const PANEL_TYPES: NotificationType[] = ["call_waiter", "request_bill", "table_activation_request"];
+
   const service = createServiceClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (service as any)
@@ -47,6 +65,7 @@ export async function getActiveNotifications(
     .select("id, type, status, table_id, room_id, session_id, order_id, created_at, acknowledged_at, restaurant_tables ( number ), rooms ( number )")
     .eq("restaurant_id", restaurantId)
     .in("status", ["new", "acknowledged"])
+    .in("type", PANEL_TYPES)
     // FIFO. These are people waiting — the guest who called a waiter at 7:20 is
     // served before the one who called at 7:28. Oldest first, so the top of the
     // list is always the next thing to do, and a fresh arrival is appended at the
@@ -55,22 +74,8 @@ export async function getActiveNotifications(
 
   if (!data) return [];
 
-  // The panel is a QUEUE OF THINGS TO ACKNOWLEDGE — a guest is waiting on each one.
-  // Everything below is an FYI instead: it happened, nobody has to accept it, and a
-  // row you can only tick off is a row that wastes the staff member's time.
-  //
-  // They still exist as notification rows, and they still ring phones. That is not a
-  // contradiction: "should this appear in a list?" and "is this worth waking someone
-  // for?" are different questions and are allowed different answers. A chef with
-  // their hands full needs the buzz; nobody needs a list of every order ever placed.
-  const PANEL_EXCLUDED = new Set([
-    "new_order",
-    "order_cancelled",
-    "payment_received",
-    "order_ready", // legacy; nothing writes these any more
-  ]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const staffData = (data as any[]).filter((n) => !PANEL_EXCLUDED.has(n.type));
+  const staffData = data as any[];
   if (staffData.length === 0) return [];
 
   const visibility = await buildVisibilityFilter(restaurantId, viewer);
