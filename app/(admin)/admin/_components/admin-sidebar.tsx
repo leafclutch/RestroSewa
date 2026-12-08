@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Receipt,
   Wallet,
+  IdCard,
   Settings,
   LogOut,
   Menu,
@@ -49,6 +50,7 @@ const NAV: NavItem[] = [
   { label: "Dashboard",    href: "/admin/dashboard",     icon: LayoutDashboard, exact: true },
   { label: "Menu",         href: "/admin/menu",           icon: BookOpen,        exact: false },
   { label: "Tables",       href: "/admin/tables",         icon: LayoutGrid,      exact: false },
+  { label: "Membership",   href: "/admin/membership",     icon: IdCard,          exact: false },
   { label: "Rooms",        href: "/admin/rooms",          icon: DoorOpen,        exact: false },
   { label: "Workstations", href: "/admin/workstations",   icon: Zap,             exact: false },
   { label: "Staff",        href: "/admin/staff",          icon: Users,           exact: false },
@@ -150,6 +152,7 @@ function NavLinks({
   showExpenses,
   showFinance,
   showRooms,
+  showMembership,
   showSettings,
   rail = false,
   onNavigate,
@@ -162,6 +165,7 @@ function NavLinks({
   showExpenses: boolean;
   showFinance: boolean;
   showRooms: boolean;
+  showMembership: boolean;
   showSettings: boolean;
   rail?: boolean;
   onNavigate?: () => void;
@@ -169,7 +173,9 @@ function NavLinks({
   const stockItems = stockNavFor(showStock, showPurchases, showVendors, showItemSales, showExpenses, showFinance);
   // Rooms only exist for a hotel / restaurant+hotel client — drop the link entirely
   // for a restaurant-only client (the page also redirects).
-  const nav = showRooms ? NAV : NAV.filter((i) => i.href !== "/admin/rooms");
+  const nav = NAV.filter(
+    (i) => (showRooms || i.href !== "/admin/rooms") && (showMembership || i.href !== "/admin/membership"),
+  );
   const baseItems = showSettings ? [...nav, SETTINGS_ITEM] : nav;
   return (
     <>
@@ -215,6 +221,7 @@ export function AdminSidebar({
   showExpenses = false,
   showFinance = false,
   showRooms = false,
+  showMembership = false,
   showSettings = false,
 }: {
   restaurantName: string;
@@ -226,6 +233,7 @@ export function AdminSidebar({
   showExpenses?: boolean;
   showFinance?: boolean;
   showRooms?: boolean;
+  showMembership?: boolean;
   showSettings?: boolean;
 }) {
   const pathname = usePathname();
@@ -288,7 +296,7 @@ export function AdminSidebar({
         {/* The nav itself scrolls if it ever outgrows the viewport, so Sign out
             can never be pushed off-screen. */}
         <nav className="flex-1 min-h-0 overflow-y-auto px-2 lg:px-3 py-4 flex flex-col gap-0.5">
-          <NavLinks pathname={pathname} showStock={showStock} showPurchases={showPurchases} showVendors={showVendors} showItemSales={showItemSales} showExpenses={showExpenses} showFinance={showFinance} showRooms={showRooms} showSettings={showSettings} rail />
+          <NavLinks pathname={pathname} showStock={showStock} showPurchases={showPurchases} showVendors={showVendors} showItemSales={showItemSales} showExpenses={showExpenses} showFinance={showFinance} showRooms={showRooms} showMembership={showMembership} showSettings={showSettings} rail />
         </nav>
 
         <div
@@ -398,6 +406,7 @@ export function AdminSidebar({
                 showExpenses={showExpenses}
                 showFinance={showFinance}
                 showRooms={showRooms}
+                showMembership={showMembership}
                 showSettings={showSettings}
                 onNavigate={() => setMobileOpen(false)}
               />

@@ -3,12 +3,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { DASH_SECTION_KEY, DASH_RESTORING_ATTR } from "../../_components/dashboard-restore";
-import { ListOrdered, Banknote, LayoutGrid, BedDouble, BookOpen, ChevronDown, HandCoins, ShoppingBag, Boxes, ShoppingCart, Truck, Receipt, Wallet, ChartColumn } from "lucide-react";
+import { ListOrdered, Banknote, LayoutGrid, BedDouble, BookOpen, ChevronDown, HandCoins, ShoppingBag, Boxes, ShoppingCart, Truck, Receipt, Wallet, ChartColumn, IdCard } from "lucide-react";
 import { accentOf } from "@/lib/section-colors";
 import { PlatformLogo, PlatformWordmark } from "@/components/branding/platform-logo";
 import { SectionBadgesContext, type SectionBadge } from "./section-badges";
 
-export type SectionKey = "orders" | "tables" | "walkins" | "rooms" | "sales" | "credits" | "menu" | "stock" | "purchases" | "vendors" | "itemSales" | "expenses" | "payroll";
+export type SectionKey = "orders" | "tables" | "walkins" | "rooms" | "sales" | "credits" | "menu" | "stock" | "purchases" | "vendors" | "itemSales" | "expenses" | "payroll" | "membership";
 
 /** Where the dashboard remembers which section is on screen, for a reload to return to. */
 // DASH_SECTION_KEY / DASH_RESTORING_ATTR: see ../../_components/dashboard-restore.ts
@@ -63,6 +63,7 @@ const SECTION_ICON: Record<
   itemSales: ChartColumn,
   expenses: Receipt,
   payroll: Wallet,
+  membership: IdCard,
 };
 
 /**

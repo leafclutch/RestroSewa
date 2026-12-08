@@ -15,6 +15,9 @@ export const PERMISSIONS = {
   // and a demo/sales account should be grantable with this and nothing else. Still
   // Security-PIN gated on top — this decides who is offered it, the PIN authorizes it.
   PRINT_MOCK_BILLS: "print_mock_bills",
+  // Membership — view = see members and requests; manage = accept/reject, suspend, edit, add members.
+  VIEW_MEMBERSHIP:   "view_membership",
+  MANAGE_MEMBERSHIP: "manage_membership",
   // Menu
   MANAGE_MENU:      "manage_menu",
   // Tables
@@ -109,6 +112,8 @@ export type AccessSection = {
   extras?: AccessExtra[];
   /** Hidden when the business has no hotel side. */
   roomsOnly?: boolean;
+  /** Hidden when the restaurant has the membership feature switched off. */
+  membershipOnly?: boolean;
 };
 
 const P = PERMISSIONS;
@@ -207,6 +212,22 @@ export const ACCESS_SECTIONS: AccessSection[] = [
       // keeps. Not implied by Full: configuring rooms and writing off a guest's bill are
       // different acts. Always ALSO gated on the Security PIN — see lib/security/authorize.ts.
       { key: P.CANCEL_ROOM_STAY, label: "Cancel a checked-in stay", hint: "Needs the Security PIN too." },
+    ],
+  },
+  {
+    key: "membership",
+    label: "Membership",
+    area: "front",
+    membershipOnly: true,
+    levels: [
+      NONE,
+      { key: "view", label: "View", hint: "See members and requests.", permissions: [P.VIEW_MEMBERSHIP] },
+      {
+        key: "full",
+        label: "Full",
+        hint: "Also accept/reject, suspend, edit and add members.",
+        permissions: [P.VIEW_MEMBERSHIP, P.MANAGE_MEMBERSHIP],
+      },
     ],
   },
   {
@@ -418,9 +439,16 @@ export function applyLevel(
  * Rooms row: presets still carry view_rooms, and counting a row nobody can see reads
  * as one section too many.
  */
-export function countSectionsWithAccess(selected: readonly string[], includeRooms = true): number {
+export function countSectionsWithAccess(
+  selected: readonly string[],
+  includeRooms = true,
+  includeMembership = true
+): number {
   return ACCESS_SECTIONS.filter(
-    (s) => (includeRooms || !s.roomsOnly) && detectLevel(s, selected) !== "none"
+    (s) =>
+      (includeRooms || !s.roomsOnly) &&
+      (includeMembership || !s.membershipOnly) &&
+      detectLevel(s, selected) !== "none"
   ).length;
 }
 
@@ -582,6 +610,12 @@ export const NAV_ACCESS = {
   // seeing Sales must NOT by itself reach customer debt.
   canManageCredits: (u: { role: string; permissions: string[] }) =>
     hasPermission(u, P_.MANAGE_CREDITS),
+  /** Opens the Membership section — either level. */
+  canSeeMembership: (u: { role: string; permissions: string[] }) =>
+    hasAnyPermission(u, [P_.VIEW_MEMBERSHIP, P_.MANAGE_MEMBERSHIP]),
+  /** Accepts/rejects, suspends, edits and adds members. */
+  canManageMembership: (u: { role: string; permissions: string[] }) =>
+    hasPermission(u, P_.MANAGE_MEMBERSHIP),
 };
 
 // ─── Stock & Finance (Admin Dashboard module) ─────────────────────────────────

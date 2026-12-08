@@ -51,6 +51,10 @@ export type RestaurantConfig = {
   /** Whether an admin has set a Security PIN — sensitive edits are possible only when true.
    *  The hash itself never leaves the server. */
   securityEnabled: boolean;
+  /** Customer membership: superadmin switch; discount % and auto-accept are the admin's settings. */
+  membershipEnabled: boolean;
+  membershipPercent: number;
+  membershipAutoAccept: boolean;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -72,7 +76,7 @@ export async function getRestaurantConfig(restaurantId: string): Promise<Restaur
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: rest } = await (service as any)
         .from("restaurants")
-        .select("name, address, contact_phone, pan_vat_number, logo_url, type, settings, qr_mode, discount_pin_hash, security_pin_hash")
+        .select("name, address, contact_phone, pan_vat_number, logo_url, type, settings, qr_mode, discount_pin_hash, security_pin_hash, membership_enabled, membership_discount_percent, membership_auto_accept")
         .eq("id", restaurantId)
         .maybeSingle();
 
@@ -95,6 +99,9 @@ export async function getRestaurantConfig(restaurantId: string): Promise<Restaur
         rotaPayPeriod: normalizeRotaPayPeriod(s),
         discountEnabled: !!rest?.discount_pin_hash,
         securityEnabled: !!rest?.security_pin_hash,
+        membershipEnabled: rest?.membership_enabled === true,
+        membershipPercent: Number(rest?.membership_discount_percent ?? 10),
+        membershipAutoAccept: rest?.membership_auto_accept === true,
       } satisfies RestaurantConfig;
     },
     { revalidate: 60 }

@@ -33,6 +33,8 @@ import { PrintModal, BillTicket, ticketNumber } from "@/app/(employee)/employee/
 import { folioToBill } from "@/lib/billing/room-bill";
 import { formatPercent, resolveDiscount, type DiscountMode } from "@/lib/billing/discount";
 import { DiscountUnitToggle } from "@/app/(employee)/employee/_components/discount-unit-toggle";
+import { membershipDiscount } from "@/lib/membership";
+import { MembershipCheckout, type AppliedMember } from "@/app/(employee)/employee/_components/membership-checkout";
 import { formatBillNumber, billNumberLabel } from "@/lib/billing/bill-number";
 import { billMethodLabel } from "@/lib/billing/payment-method";
 import {
@@ -692,6 +694,7 @@ function EditAdvanceButton({ advance }: { advance: RoomAdvance }) {
 function CheckOutForm({
   view, canDiscount, canUseCredit, discountEnabled,
   discount, setDiscount, discountMode, setDiscountMode,
+  membershipEnabled, member, setMember,
 }: {
   view: RoomFolioView;
   canDiscount: boolean;
@@ -704,6 +707,13 @@ function CheckOutForm({
   setDiscount: (v: string) => void;
   discountMode: DiscountMode;
   setDiscountMode: (m: DiscountMode) => void;
+  /** Customer membership is switched on for this restaurant (superadmin). */
+  membershipEnabled: boolean;
+  /** The member applied to this stay's bill — lifted to FolioClient like the discount.
+   *  While set, the member discount REPLACES the manual one. Needs no `apply_discounts`,
+   *  only the discount PIN; the server re-verifies it. */
+  member: AppliedMember | null;
+  setMember: (m: AppliedMember | null) => void;
 }) {
   const cur = useCurrency();
   const [state, action, pending] = useActionState(checkOutRoom, null);
@@ -746,7 +756,15 @@ function CheckOutForm({
   // the payable total is recomputed live from it. The SERVER rebuilds this from
   // the database regardless — this is only so the number under the cursor is right.
   // With no PIN configured there is no discount to speak of, so it's pinned to 0.
-  const disc = discountEnabled ? resolveDiscount(discount, discountMode, f.subtotal) : 0;
+  // A member's discount replaces the typed one, and is taken of the FOOD & DRINKS only —
+  // never the room nights or extras. The server recomputes it from the database.
+  const disc = !discountEnabled
+    ? 0
+    : member
+    ? membershipDiscount(f.foodTotal, member.percent)
+    : canDiscount
+    ? resolveDiscount(discount, discountMode, f.subtotal)
+    : 0;
   const taxable = f.subtotal - disc;
   const total =
     Math.round((taxable * (1 + f.taxPercent / 100 + f.servicePercent / 100)) * 100) / 100;
@@ -803,6 +821,9 @@ function CheckOutForm({
 
   // The server is the real gate; this just stops an obviously-incomplete submit.
   const discountPinValid = disc === 0 || /^\d{4}$/.test(discountPin);
+  // A member applied to a folio with no food or drink gets nothing off — the server
+  // refuses that, so say so here instead of letting the cashier find out on submit.
+  const memberNoFood = !!member && discountEnabled && disc <= 0;
 
   // Typing one half of a Cash + Online split fills the other, so the two always add up to
   // the payable — the same behaviour as the table bill, and as this form's own credit
@@ -831,6 +852,14 @@ function CheckOutForm({
   function handleDiscountModeChange(mode: DiscountMode) {
     if (mode === discountMode) return;
     setDiscountMode(mode);
+    handleDiscountChange("");
+  }
+
+  // Applying or removing a member moves the payable too — same reset as a typed discount.
+  // The typed discount is cleared as well: the member discount replaces it, and Remove
+  // hands the cashier an empty field rather than a stale figure.
+  function handleMemberChange(m: AppliedMember | null) {
+    setMember(m);
     handleDiscountChange("");
   }
 
@@ -888,6 +917,8 @@ function CheckOutForm({
       <input type="hidden" name="stay_id" value={view.stay_id} />
       <input type="hidden" name="payment_method" value={method} />
       <input type="hidden" name="discount" value={disc.toFixed(2)} />
+      {/* The server re-verifies this member and recomputes their discount itself. */}
+      {member && discountEnabled && <input type="hidden" name="membership_id" value={member.id} />}
       <input type="hidden" name="cash_amount" value={amounts.cash.toFixed(2)} />
       <input type="hidden" name="online_amount" value={amounts.online.toFixed(2)} />
       <input type="hidden" name="card_amount" value={amounts.card.toFixed(2)} />
@@ -899,63 +930,49 @@ function CheckOutForm({
         </>
       )}
 
+      {/* Member lookup. Shown to everyone who can check out — a member discount needs no
+          `apply_discounts`, only the discount PIN — and its % is of food & drinks only. */}
+      {membershipEnabled && (
+        <MembershipCheckout
+          base={f.foodTotal}
+          applied={discountEnabled ? member : null}
+          onApplied={handleMemberChange}
+          disabled={!discountEnabled}
+          disabledReason="Set a discount PIN in Settings to use membership discounts"
+        />
+      )}
+
       {canDiscount && (
         discountEnabled ? (
-          <>
-            <div>
-              <label className="text-xs block mb-1.5" style={{ color: "var(--color-ink-mute)" }}>
-                Discount
-              </label>
-              <div className="flex items-center gap-2">
-                <DiscountUnitToggle mode={discountMode} onChange={handleDiscountModeChange} />
-                <input
-                  type="number"
-                  min="0"
-                  max={discountMode === "percent" ? 100 : f.subtotal}
-                  step="0.01"
-                  inputMode="decimal"
-                  value={discount}
-                  onChange={(e) => handleDiscountChange(e.target.value)}
-                  placeholder={discountMode === "percent" ? "0" : "0.00"}
-                  className="w-full h-10 rounded-sm border px-3 text-sm tabular"
-                  style={{ borderColor: "var(--color-hairline-input)", background: "var(--color-canvas)", color: "var(--color-ink)" }}
-                />
-              </div>
-              {/* The other unit, so the receptionist sees both ₹ and % whichever they typed. */}
-              {disc > 0 && (
-                <p className="text-xs mt-1.5 text-right tabular" style={{ color: "var(--color-ink-mute)" }}>
-                  {discountMode === "percent" ? `= ${cur.prefix}${disc.toFixed(2)}` : `= ${formatPercent(disc, f.subtotal)}`}
-                </p>
-              )}
+          <div>
+            <label className="text-xs block mb-1.5" style={{ color: "var(--color-ink-mute)" }}>
+              Discount
+            </label>
+            <div className="flex items-center gap-2">
+              {!member && <DiscountUnitToggle mode={discountMode} onChange={handleDiscountModeChange} />}
+              <input
+                type="number"
+                min="0"
+                max={discountMode === "percent" ? 100 : f.subtotal}
+                step="0.01"
+                inputMode="decimal"
+                // Locked while a member is applied — their discount replaces this one.
+                value={member ? disc.toFixed(2) : discount}
+                disabled={!!member}
+                title={member ? "Member discount applied — remove the member to type a discount." : undefined}
+                onChange={(e) => handleDiscountChange(e.target.value)}
+                placeholder={discountMode === "percent" ? "0" : "0.00"}
+                className="w-full h-10 rounded-sm border px-3 text-sm tabular disabled:opacity-60"
+                style={{ borderColor: "var(--color-hairline-input)", background: "var(--color-canvas)", color: "var(--color-ink)" }}
+              />
             </div>
-
-            {/* Only asked for once there's actually something to authorize. */}
-            {disc > 0 && (
-              <div>
-                <label htmlFor="room_discount_pin" className="text-xs block mb-1.5" style={{ color: "var(--color-ink-mute)" }}>
-                  Discount PIN
-                </label>
-                <input
-                  id="room_discount_pin"
-                  name="discount_pin"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={4}
-                  placeholder="••••"
-                  value={discountPin}
-                  onChange={(e) => setDiscountPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                  className="w-full h-10 rounded-sm border px-3 text-sm text-right tracking-[0.4em]"
-                  style={{ borderColor: "var(--color-hairline-input)", background: "var(--color-canvas)", color: "var(--color-ink)" }}
-                />
-                {!discountPinValid && (
-                  <p className="text-xs mt-1.5" style={{ color: "var(--color-ink-mute)" }}>
-                    Enter the 4-digit discount PIN to authorize this reduction.
-                  </p>
-                )}
-              </div>
+            {/* The other unit, so the receptionist sees both ₹ and % whichever they typed. */}
+            {disc > 0 && !member && (
+              <p className="text-xs mt-1.5 text-right tabular" style={{ color: "var(--color-ink-mute)" }}>
+                {discountMode === "percent" ? `= ${cur.prefix}${disc.toFixed(2)}` : `= ${formatPercent(disc, f.subtotal)}`}
+              </p>
             )}
-          </>
+          </div>
         ) : (
           <div className="flex items-start gap-2">
             <Lock size={13} className="mt-0.5 shrink-0" style={{ color: "var(--color-ink-mute)" }} />
@@ -964,6 +981,35 @@ function CheckOutForm({
             </p>
           </div>
         )
+      )}
+
+      {/* Only asked for once there's actually something to authorize — a typed
+          discount or a member's. Outside the `canDiscount` block: a cashier without
+          `apply_discounts` still enters the PIN for a member discount. */}
+      {discountEnabled && disc > 0 && (
+        <div>
+          <label htmlFor="room_discount_pin" className="text-xs block mb-1.5" style={{ color: "var(--color-ink-mute)" }}>
+            Discount PIN
+          </label>
+          <input
+            id="room_discount_pin"
+            name="discount_pin"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={4}
+            placeholder="••••"
+            value={discountPin}
+            onChange={(e) => setDiscountPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            className="w-full h-10 rounded-sm border px-3 text-sm text-right tracking-[0.4em]"
+            style={{ borderColor: "var(--color-hairline-input)", background: "var(--color-canvas)", color: "var(--color-ink)" }}
+          />
+          {!discountPinValid && (
+            <p className="text-xs mt-1.5" style={{ color: "var(--color-ink-mute)" }}>
+              Enter the 4-digit discount PIN to authorize this reduction.
+            </p>
+          )}
+        </div>
       )}
 
       {/* Always submitted, so the action reads a number in both branches. */}
@@ -1286,13 +1332,19 @@ function CheckOutForm({
         </>
       )}
 
+      {memberNoFood && (
+        <p className="text-xs" style={{ color: "var(--color-warning)" }}>
+          The member discount is on food &amp; drinks only, and this folio has none. Remove the member to check out.
+        </p>
+      )}
+
       {state && "error" in state && (
         <p className="text-xs" style={{ color: "var(--color-ruby)" }}>{state.error}</p>
       )}
 
       <button
         type="submit"
-        disabled={pending || !mixedOk || !creditOk || !discountPinValid || !refundSplitOk}
+        disabled={pending || !mixedOk || !creditOk || !discountPinValid || !refundSplitOk || memberNoFood}
         className="w-full h-12 rounded-xl text-base font-semibold inline-flex items-center justify-center gap-2 transition-all hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
         style={{ background: method === "credit" && refundDue <= 0 ? "#ea580c" : "var(--room-fill)", color: "#fff" }}
       >
@@ -1312,7 +1364,7 @@ function CheckOutForm({
 export function FolioClient({
   view, session, restaurant, staffName, workstations = [],
   canAddCharges, canCreateOrders, canManageOrders, canCancelOrders,
-  canCheckOut, canDiscount, canUseCredit, discountEnabled = false,
+  canCheckOut, canDiscount, canUseCredit, discountEnabled = false, membershipEnabled = false,
   canPrintTickets = false, canPrintBill = false,
   canTakeAdvance = false, canEditAdvance = false, canCheckIn = false, canCancelStay = false,
   menuData = null, transferHistory = null,
@@ -1336,6 +1388,8 @@ export function FolioClient({
   canUseCredit: boolean;
   /** The restaurant has a discount PIN set. No PIN = no discounts, same as a table bill. */
   discountEnabled?: boolean;
+  /** Customer membership switched on for this restaurant (from getRestaurantConfig). */
+  membershipEnabled?: boolean;
   /** KOT/BOT printing — billing/order-management staff only (not waiters). */
   canPrintTickets?: boolean;
   /** Room folio bill printing — billing staff only. */
@@ -1392,8 +1446,18 @@ export function FolioClient({
   // receptionist has typed so far — the guest sees the reduction before paying.
   const [discountAmt, setDiscountAmt] = useState("");
   const [discountMode, setDiscountMode] = useState<DiscountMode>("amount");
-  const liveDiscount =
-    discountEnabled && canDiscount ? resolveDiscount(discountAmt, discountMode, f.subtotal) : 0;
+  // The member applied at Pay Now, held here for the same reason: the Bill card and the
+  // unpaid-bill preview show the member discount too. It replaces the typed discount, and
+  // is taken of the food & drinks only (never room nights or extras).
+  const [member, setMember] = useState<AppliedMember | null>(null);
+  const activeMember = membershipEnabled && discountEnabled && open && canCheckOut ? member : null;
+  const liveDiscount = !discountEnabled
+    ? 0
+    : activeMember
+    ? membershipDiscount(f.foodTotal, activeMember.percent)
+    : canDiscount
+    ? resolveDiscount(discountAmt, discountMode, f.subtotal)
+    : 0;
 
   // The Bill card can take the discount too, without opening Pay Now — it is the SAME
   // state the payment popup reads, so whatever is typed here is already filled in there
@@ -1818,7 +1882,16 @@ export function FolioClient({
         </div>
         <div className="flex flex-col gap-2 px-4 py-3 border-t" style={{ borderColor: "var(--color-hairline)" }}>
           <BillRow label="Subtotal" amount={f.subtotal} strong />
-          {canEditDiscount ? (
+          {activeMember ? (
+            // A member is applied (at Pay Now): their discount replaces the typed one, so
+            // the field gives way to a read-only line. Remove the member at Pay Now to type.
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm min-w-0 truncate" style={{ color: "var(--color-ink-mute)" }}>
+                Member discount {activeMember.percent}% of food · {activeMember.name}
+              </span>
+              <span className="text-sm tabular shrink-0" style={{ color: "var(--color-ink-mute)" }}>− {cur.money2(liveDiscount)}</span>
+            </div>
+          ) : canEditDiscount ? (
             // Discount, right on the bill: ₹ / % toggle and the figure. The popup's own
             // discount field shows the same value.
             <div className="flex flex-col gap-1">
@@ -1946,6 +2019,9 @@ export function FolioClient({
             setDiscount={setDiscountAmt}
             discountMode={discountMode}
             setDiscountMode={setDiscountMode}
+            membershipEnabled={membershipEnabled}
+            member={activeMember}
+            setMember={setMember}
           />
         </PaymentPopup>
       )}
@@ -2044,6 +2120,8 @@ export function FolioClient({
           // balanceDue was worked out without it, so leave it undefined and let BillTicket
           // derive grandTotal − advance from the discounted total instead.
           discount={!paid && liveDiscount > 0 ? liveDiscount : bill.discount}
+          membershipDiscount={paid ? !!paid.membership_discount : !!activeMember && liveDiscount > 0}
+          membershipBase={f.foodTotal}
           // Undefined-equivalent (0) for every stay with no deposit, so those bills print
           // exactly as they did before — and a table bill never passes these at all.
           advancePaid={bill.advancePaid}

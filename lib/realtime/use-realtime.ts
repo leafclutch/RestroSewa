@@ -19,7 +19,8 @@ export type Topic =
   | "rooms"
   | "workstations"
   | "expenses"
-  | "security";
+  | "security"
+  | "membership";
 
 /**
  * ─── ONE stream per page, shared by every subscriber ─────────────────────────

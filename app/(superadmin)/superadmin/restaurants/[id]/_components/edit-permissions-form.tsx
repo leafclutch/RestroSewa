@@ -15,6 +15,7 @@ export function EditPermissionsForm({
   staffName,
   restaurantId,
   businessType,
+  membershipEnabled,
   initialPermissions,
   onClose,
 }: {
@@ -22,6 +23,7 @@ export function EditPermissionsForm({
   staffName: string;
   restaurantId: string;
   businessType: BusinessType;
+  membershipEnabled: boolean;
   initialPermissions: string[];
   onClose: () => void;
 }) {
@@ -89,7 +91,7 @@ export function EditPermissionsForm({
         >
           <PresetPicker activeKey={matchPreset(permissions)} onApply={setPermissions} />
           <div className="border-t" style={{ borderColor: "var(--color-hairline)" }} />
-          <PermissionPicker selected={permissions} onChange={setPermissions} businessType={businessType} />
+          <PermissionPicker selected={permissions} onChange={setPermissions} businessType={businessType} membershipEnabled={membershipEnabled} />
         </div>
 
         {errorMsg && (
@@ -107,7 +109,7 @@ export function EditPermissionsForm({
           <input type="hidden" name="restaurant_id" value={restaurantId} />
           <input type="hidden" name="permissions" value={JSON.stringify(permissions)} />
           <Button type="submit" variant="primary" disabled={pending} className="flex-1">
-            {pending ? "Saving…" : `Save — ${countSectionsWithAccess(permissions, hasRooms(businessType))} section${countSectionsWithAccess(permissions, hasRooms(businessType)) !== 1 ? "s" : ""}`}
+            {pending ? "Saving…" : `Save — ${countSectionsWithAccess(permissions, hasRooms(businessType), membershipEnabled)} section${countSectionsWithAccess(permissions, hasRooms(businessType), membershipEnabled) !== 1 ? "s" : ""}`}
           </Button>
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel

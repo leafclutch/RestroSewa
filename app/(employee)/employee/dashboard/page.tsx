@@ -22,6 +22,8 @@ import { PurchasesSection } from "./_components/purchases-section";
 import { VendorsSection } from "./_components/vendors-section";
 import { ExpensesSection } from "./_components/expenses-section";
 import { PayrollSection } from "./_components/payroll-section";
+import { MembershipManager } from "@/app/(admin)/admin/membership/_components/membership-manager";
+import { listMemberships } from "@/app/actions/membership";
 import { OrdersSection } from "./_components/orders-section";
 import { StaffDashboard, SectionSkeleton } from "./_components/staff-dashboard";
 import type { DashboardSection, SectionKey } from "./_components/staff-dashboard";
@@ -87,6 +89,33 @@ async function CreditsBody({ openId, canDiscount }: { openId: string | null; can
   );
 }
 
+async function MembershipBody({
+  ru,
+  settings,
+}: {
+  ru: RestaurantUserContext;
+  settings: { percent: number; autoAccept: boolean };
+}) {
+  let rows;
+  try {
+    rows = await listMemberships();
+  } catch {
+    return (
+      <p className="text-sm px-1 py-2" style={{ color: "var(--color-ruby)" }}>
+        Could not load members. Refresh to try again.
+      </p>
+    );
+  }
+  return (
+    <MembershipManager
+      rows={rows}
+      canManage={NAV_ACCESS.canManageMembership(ru)}
+      canEditSettings={false}
+      settings={settings}
+    />
+  );
+}
+
 async function MenuBody({ ru }: { ru: RestaurantUserContext }) {
   // Was: fetch the categories, then one query PER CATEGORY for its items — 25
   // categories meant 25 round-trips to build a list that was flattened back into
@@ -142,7 +171,7 @@ export default async function EmployeeDashboardPage({
   // discount and a PIN only to be refused on submit.
   const canDiscount = hasPermission(restaurantUser, PERMISSIONS.APPLY_DISCOUNTS);
 
-  const SCROLLABLE: SectionKey[] = ["orders", "tables", "walkins", "rooms", "sales", "credits", "menu", "stock", "purchases", "vendors", "itemSales", "expenses", "payroll"];
+  const SCROLLABLE: SectionKey[] = ["orders", "tables", "walkins", "rooms", "sales", "credits", "menu", "stock", "purchases", "vendors", "itemSales", "expenses", "payroll", "membership"];
   const focusSection: SectionKey | null = openCreditId
     ? "credits"
     : highlightSessionId
@@ -349,6 +378,24 @@ export default async function EmployeeDashboardPage({
       body: (
         <Suspense fallback={<SectionSkeleton />}>
           <PayrollSection />
+        </Suspense>
+      ),
+    });
+  }
+
+  // 12. Membership — last. Off for the restaurant ⇒ no section at all. View is read-only;
+  // Full can accept / suspend / edit / add. Settings stay on the admin page.
+  if (config.membershipEnabled && NAV_ACCESS.canSeeMembership(restaurantUser)) {
+    sections.push({
+      key: "membership",
+      title: "Membership",
+      subtitle: "Customer members & requests",
+      body: (
+        <Suspense fallback={<SectionSkeleton />}>
+          <MembershipBody
+            ru={restaurantUser}
+            settings={{ percent: config.membershipPercent, autoAccept: config.membershipAutoAccept }}
+          />
         </Suspense>
       ),
     });

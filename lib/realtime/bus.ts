@@ -32,7 +32,8 @@ export type Topic =
   | "rooms"
   | "workstations"
   | "expenses"
-  | "security";
+  | "security"
+  | "membership";
 
 type Listener = (topic: Topic) => void;
 

@@ -68,7 +68,7 @@ function PinEntry({ value, onChange }: { value: string; onChange: (v: string) =>
   );
 }
 
-export function AddStaffForm({ restaurantId, businessType }: { restaurantId: string; businessType: BusinessType }) {
+export function AddStaffForm({ restaurantId, businessType, membershipEnabled }: { restaurantId: string; businessType: BusinessType; membershipEnabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [pin, setPin] = useState("");
   const [role, setRole] = useState<"restaurant_employee" | "restaurant_admin">("restaurant_employee");
@@ -222,7 +222,7 @@ export function AddStaffForm({ restaurantId, businessType }: { restaurantId: str
                 Access
               </p>
               <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>
-                {countSectionsWithAccess(permissions, hasRooms(businessType))} sections
+                {countSectionsWithAccess(permissions, hasRooms(businessType), membershipEnabled)} sections
               </span>
             </div>
             <div
@@ -231,7 +231,7 @@ export function AddStaffForm({ restaurantId, businessType }: { restaurantId: str
             >
               <PresetPicker activeKey={matchPreset(permissions)} onApply={setPermissions} />
               <div className="border-t" style={{ borderColor: "var(--color-hairline)" }} />
-              <PermissionPicker selected={permissions} onChange={setPermissions} businessType={businessType} />
+              <PermissionPicker selected={permissions} onChange={setPermissions} businessType={businessType} membershipEnabled={membershipEnabled} />
             </div>
           </div>
         )}

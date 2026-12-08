@@ -17,17 +17,21 @@ export function PermissionPicker({
   selected,
   onChange,
   businessType,
+  membershipEnabled = false,
 }: {
   selected: string[];
   onChange: (next: string[]) => void;
   /** When set, hides sections the business type doesn't have (Rooms for a
    *  restaurant-only client). Omitted ⇒ all sections shown. */
   businessType?: BusinessType;
+  /** Membership is opt-in per restaurant: its section shows only when this is true. */
+  membershipEnabled?: boolean;
 }) {
-  const sections =
-    businessType && !hasRooms(businessType)
-      ? ACCESS_SECTIONS.filter((s) => !s.roomsOnly)
-      : ACCESS_SECTIONS;
+  const sections = ACCESS_SECTIONS.filter(
+    (s) =>
+      !(s.roomsOnly && businessType && !hasRooms(businessType)) &&
+      !(s.membershipOnly && !membershipEnabled)
+  );
 
   return (
     <div className="flex flex-col gap-4">

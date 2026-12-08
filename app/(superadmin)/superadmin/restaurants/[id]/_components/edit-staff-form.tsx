@@ -78,11 +78,13 @@ export function EditStaffForm({
   staff,
   restaurantId,
   businessType,
+  membershipEnabled,
   onClose,
 }: {
   staff: StaffRow;
   restaurantId: string;
   businessType: BusinessType;
+  membershipEnabled: boolean;
   onClose: () => void;
 }) {
   const [role, setRole] = useState<"restaurant_admin" | "restaurant_employee">(
@@ -169,7 +171,7 @@ export function EditStaffForm({
         {role === "restaurant_employee" && (
           <div className="flex flex-col gap-2">
             <p className={labelCls} style={labelStyle}>
-              Access <span className="normal-case ml-1" style={{ color: "var(--color-ink-mute)" }}>({countSectionsWithAccess(permissions, hasRooms(businessType))} sections)</span>
+              Access <span className="normal-case ml-1" style={{ color: "var(--color-ink-mute)" }}>({countSectionsWithAccess(permissions, hasRooms(businessType), membershipEnabled)} sections)</span>
             </p>
             <div
               className="rounded-lg border px-4 py-3 flex flex-col gap-4"
@@ -177,7 +179,7 @@ export function EditStaffForm({
             >
               <PresetPicker activeKey={matchPreset(permissions)} onApply={setPermissions} />
               <div className="border-t" style={{ borderColor: "var(--color-hairline)" }} />
-              <PermissionPicker selected={permissions} onChange={setPermissions} businessType={businessType} />
+              <PermissionPicker selected={permissions} onChange={setPermissions} businessType={businessType} membershipEnabled={membershipEnabled} />
             </div>
           </div>
         )}

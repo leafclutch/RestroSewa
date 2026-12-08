@@ -33,6 +33,7 @@ function StaffCard({
   onEdit,
   onEditPermissions,
   businessType,
+  membershipEnabled,
 }: {
   s: StaffRow;
   restaurantSlug: string;
@@ -40,6 +41,7 @@ function StaffCard({
   onEdit: (s: StaffRow) => void;
   onEditPermissions: (s: StaffRow) => void;
   businessType: BusinessType;
+  membershipEnabled: boolean;
 }) {
   const [, startToggle] = useTransition();
   const [, startDelete] = useTransition();
@@ -54,7 +56,7 @@ function StaffCard({
   const safePermissions = Array.isArray(s.permissions) ? s.permissions : [];
   // The job preset when the access matches one exactly, else how many sections it opens.
   const presetKey = matchPreset(safePermissions);
-  const sectionCount = countSectionsWithAccess(safePermissions, hasRooms(businessType));
+  const sectionCount = countSectionsWithAccess(safePermissions, hasRooms(businessType), membershipEnabled);
   const accessLabel = presetKey
     ? STAFF_PRESETS.find((p) => p.key === presetKey)?.label
     : `${sectionCount} section${sectionCount !== 1 ? "s" : ""}`;
@@ -183,11 +185,13 @@ export function StaffSection({
   restaurantSlug,
   restaurantId,
   businessType,
+  membershipEnabled,
 }: {
   staff: StaffRow[];
   restaurantSlug: string;
   restaurantId: string;
   businessType: BusinessType;
+  membershipEnabled: boolean;
 }) {
   const [editingPermissions, setEditingPermissions] = useState<StaffRow | null>(null);
   const [editingStaff, setEditingStaff] = useState<StaffRow | null>(null);
@@ -203,6 +207,7 @@ export function StaffSection({
           staffName={editingPermissions.display_name}
           restaurantId={restaurantId}
           businessType={businessType}
+          membershipEnabled={membershipEnabled}
           initialPermissions={Array.isArray(editingPermissions.permissions) ? editingPermissions.permissions : []}
           onClose={() => setEditingPermissions(null)}
         />
@@ -224,12 +229,14 @@ export function StaffSection({
                     onEdit={(m) => setEditingStaff(m)}
                     onEditPermissions={(m) => setEditingPermissions(m)}
                     businessType={businessType}
+                    membershipEnabled={membershipEnabled}
                   />
                   {editingStaff?.id === s.id && (
                     <EditStaffForm
                       staff={s}
                       restaurantId={restaurantId}
                       businessType={businessType}
+                      membershipEnabled={membershipEnabled}
                       onClose={() => setEditingStaff(null)}
                     />
                   )}
@@ -254,12 +261,14 @@ export function StaffSection({
                     onEdit={(m) => setEditingStaff(m)}
                     onEditPermissions={(m) => setEditingPermissions(m)}
                     businessType={businessType}
+                    membershipEnabled={membershipEnabled}
                   />
                   {editingStaff?.id === s.id && (
                     <EditStaffForm
                       staff={s}
                       restaurantId={restaurantId}
                       businessType={businessType}
+                      membershipEnabled={membershipEnabled}
                       onClose={() => setEditingStaff(null)}
                     />
                   )}

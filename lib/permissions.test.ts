@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   PERMISSIONS, PERMISSION_GROUPS, STOCK_ACCESS, PAYROLL_ACCESS, ROOM_ACCESS, NAV_ACCESS,
-  ACCESS_SECTIONS, STAFF_PRESETS, detectLevel, applyLevel, matchPreset,
+  ACCESS_SECTIONS, STAFF_PRESETS, detectLevel, applyLevel, matchPreset, countSectionsWithAccess,
 } from "./permissions.ts";
 
 // The Extra Expenses gates, tested directly.
@@ -251,4 +251,35 @@ test("the Sales row offers None / Today only / All days", () => {
   assert.equal(detectLevel(sales, [PERMISSIONS.VIEW_SALES]), "view");
   // Switching up replaces the narrow key rather than stacking both.
   assert.deepEqual(applyLevel([PERMISSIONS.VIEW_SALES_TODAY], sales, "view"), [PERMISSIONS.VIEW_SALES]);
+});
+
+// Membership: view / full, hidden for a restaurant with the feature off.
+
+test("view_membership sees Membership but cannot manage it", () => {
+  const u = staff(PERMISSIONS.VIEW_MEMBERSHIP);
+  assert.equal(NAV_ACCESS.canSeeMembership(u), true);
+  assert.equal(NAV_ACCESS.canManageMembership(u), false);
+});
+
+test("manage_membership grants both gates", () => {
+  const u = staff(PERMISSIONS.VIEW_MEMBERSHIP, PERMISSIONS.MANAGE_MEMBERSHIP);
+  assert.equal(NAV_ACCESS.canSeeMembership(u), true);
+  assert.equal(NAV_ACCESS.canManageMembership(u), true);
+});
+
+test("the owner passes both Membership gates; plain staff neither", () => {
+  assert.equal(NAV_ACCESS.canSeeMembership(owner), true);
+  assert.equal(NAV_ACCESS.canManageMembership(owner), true);
+  assert.equal(NAV_ACCESS.canSeeMembership(staff()), false);
+  assert.equal(NAV_ACCESS.canManageMembership(staff()), false);
+});
+
+test("the Membership section is membershipOnly and excluded from the count when off", () => {
+  const section = ACCESS_SECTIONS.find((s) => s.key === "membership")!;
+  assert.equal(section.membershipOnly, true);
+  assert.equal(section.area, "front");
+  const granted = [PERMISSIONS.VIEW_MEMBERSHIP];
+  assert.equal(countSectionsWithAccess(granted, true, true), 1);
+  assert.equal(countSectionsWithAccess(granted, true, false), 0);
+  assert.equal(detectLevel(section, [PERMISSIONS.VIEW_MEMBERSHIP, PERMISSIONS.MANAGE_MEMBERSHIP]), "full");
 });

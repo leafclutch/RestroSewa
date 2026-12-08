@@ -118,6 +118,9 @@ export default async function RoomPage({
       // getRestaurantConfig so it never reaches the client; the PIN itself is verified
       // server-side in `checkOutRoom`.
       discountEnabled={config.discountEnabled}
+      // Customer membership (superadmin switch). Its discount needs the PIN but not
+      // `apply_discounts`; `checkOutRoom` re-verifies the member and the figure.
+      membershipEnabled={config.membershipEnabled}
       // Ticket + bill generation is billing staff only, same as a table. Re-checked server-side.
       canPrintTickets={canPrintTickets}
       canPrintBill={canPrintTickets}

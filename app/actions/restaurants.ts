@@ -33,6 +33,7 @@ export type RestaurantRow = {
   install_date: string | null;
   subscription_extra_days: number;
   menu_images_enabled: boolean;
+  membership_enabled: boolean;
 };
 
 export type RestaurantDetail = RestaurantRow & { settings: Record<string, unknown> };
@@ -55,7 +56,7 @@ export async function getAllRestaurants(): Promise<RestaurantRow[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (service as any)
     .from("restaurants")
-    .select("id, name, slug, type, is_active, subscription_tier, max_tables, max_rooms, logo_url, pan_vat_number, address, contact_phone, contact_email, customer_ordering_enabled, qr_mode, install_date, subscription_extra_days, menu_images_enabled, created_at")
+    .select("id, name, slug, type, is_active, subscription_tier, max_tables, max_rooms, logo_url, pan_vat_number, address, contact_phone, contact_email, customer_ordering_enabled, qr_mode, install_date, subscription_extra_days, menu_images_enabled, membership_enabled, created_at")
     .order("created_at", { ascending: false });
 
   // Same reasoning as `getRestaurantWithStaff` below: a failed query and an
@@ -82,7 +83,7 @@ export async function getRestaurantWithStaff(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: restaurant, error } = await (service as any)
     .from("restaurants")
-    .select("id, name, slug, type, is_active, subscription_tier, max_tables, max_rooms, logo_url, pan_vat_number, address, contact_phone, contact_email, customer_ordering_enabled, qr_mode, install_date, subscription_extra_days, menu_images_enabled, settings, created_at")
+    .select("id, name, slug, type, is_active, subscription_tier, max_tables, max_rooms, logo_url, pan_vat_number, address, contact_phone, contact_email, customer_ordering_enabled, qr_mode, install_date, subscription_extra_days, menu_images_enabled, membership_enabled, settings, created_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -164,6 +165,7 @@ export async function createRestaurant(
   const orderingEnabled = formData.get("customer_ordering_enabled") === "true";
   const qrMode = (formData.get("qr_mode") as string) || "ordering_no_pin";
   const menuImagesEnabled = formData.get("menu_images_enabled") === "true";
+  const membershipEnabled = formData.get("membership_enabled") === "true";
   const validQrModes = ["ordering_enabled", "ordering_no_pin", "view_only"];
   if (!validQrModes.includes(qrMode)) return { error: "Invalid ordering mode." };
 
@@ -190,6 +192,7 @@ export async function createRestaurant(
       customer_ordering_enabled: orderingEnabled,
       qr_mode: qrMode,
       menu_images_enabled: menuImagesEnabled,
+      membership_enabled: membershipEnabled,
       install_date: installDate,
       settings: payout,
     })
@@ -251,6 +254,7 @@ export async function updateRestaurant(
   const orderingEnabled = formData.get("customer_ordering_enabled") === "true";
   const qrMode = formData.get("qr_mode") as string || "ordering_enabled";
   const menuImagesEnabled = formData.get("menu_images_enabled") === "true";
+  const membershipEnabled = formData.get("membership_enabled") === "true";
   const isActive = formData.get("is_active") === "true";
   const installDate = (formData.get("install_date") as string)?.trim() || null;
   const extraDaysRaw = (formData.get("subscription_extra_days") as string) ?? "";
@@ -303,6 +307,7 @@ export async function updateRestaurant(
       customer_ordering_enabled: orderingEnabled,
       qr_mode: qrMode,
       menu_images_enabled: menuImagesEnabled,
+      membership_enabled: membershipEnabled,
       is_active: isActive,
       install_date: installDate,
       subscription_extra_days: extraDays,

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Printer, X } from "lucide-react";
 import { mergeLines, billLineKey } from "@/lib/billing/merge-lines";
 import { formatPercent } from "@/lib/billing/discount";
+import { membershipDiscountLabel } from "@/lib/membership";
 import { useCurrency } from "@/components/currency-provider";
 
 // Shared, reusable receipt/ticket rendering used by both the live session screen
@@ -475,6 +476,8 @@ export function BillTicket({
   credit,
   customer,
   discount = 0,
+  membershipDiscount = false,
+  membershipBase,
   grandTotalOverride,
   advancePaid = 0,
   balanceDue,
@@ -500,6 +503,13 @@ export function BillTicket({
   /** Knocked off at payment. The pre-payment preview passes whatever the cashier has
    *  typed into the payment form so far, so the customer sees it before paying. */
   discount?: number;
+  /** The discount above is a member's: the line reads "Discount 10% (Membership discount)"
+   *  instead of "Discount (10%)". Callers pass it only for a member-discounted bill. */
+  membershipDiscount?: boolean;
+  /** What the member percent was taken OF, so the printed % is right. Omit for a table /
+   *  walk-in bill (the subtotal); a room bill passes its food & drinks total, since the
+   *  member discount never touches room nights or extras. */
+  membershipBase?: number;
   /**
    * Replaces the computed total on the TOTAL line. **Only the Mock Billing screen passes
    * this** — a real bill's total is derived from its own lines and must never be typed.
@@ -693,7 +703,14 @@ export function BillTicket({
       {tax > 0 && <Line label={`Tax (${taxPct}%)`} value={cur.money2(tax)} />}
       {service > 0 && <Line label={`Service (${svcPct}%)`} value={cur.money2(service)} />}
       {discount > 0 && (
-        <Line label={`Discount (${formatPercent(discount, subtotal)})`} value={`- ${cur.money2(discount)}`} />
+        <Line
+          label={
+            membershipDiscount
+              ? membershipDiscountLabel(discount, membershipBase ?? subtotal)
+              : `Discount (${formatPercent(discount, subtotal)})`
+          }
+          value={`- ${cur.money2(discount)}`}
+        />
       )}
       <div style={{ borderTop: "1px solid #000", margin: "6px 0" }} />
       <Line label={discount > 0 ? "TOTAL PAYABLE" : "GRAND TOTAL"} value={cur.money2(grandTotal)} bold />

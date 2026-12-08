@@ -23,6 +23,7 @@ import { folioToBill } from "@/lib/billing/room-bill";
 import type { BillSection, BillStay } from "@/lib/billing/room-bill";
 import { span } from "@/lib/perf/timing";
 import { getRestaurantConfig } from "@/lib/restaurant-info";
+import { resolveMembershipDiscount, type MembershipStatus } from "@/lib/membership";
 import { normalizeCurrency } from "@/lib/currency";
 import {
   emitNewOrder,
@@ -1374,6 +1375,38 @@ export async function generateVoidTicket(
 
 // ─── Close Session with Payment ───────────────────────────────────────────────
 
+// Marks a just-written payment as a member's bill (visits / total saved are read from
+// it). Done AFTER the payment is written, on both the paid-in-full and the credit path.
+// The bill is already closed by then, so a failure here must not fail the close — but
+// it is logged, never swallowed: the member would silently miss a visit.
+async function stampPaymentMembership(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  service: any,
+  restaurantId: string,
+  sessionId: string,
+  membershipId: string,
+): Promise<void> {
+  try {
+    const { data, error } = await service
+      .from("payments")
+      .update({ membership_id: membershipId })
+      .eq("session_id", sessionId)
+      .eq("restaurant_id", restaurantId)
+      .select("id");
+    if (error) {
+      console.error(
+        `stampPaymentMembership(): could not stamp membership ${membershipId} on session ${sessionId} — ${error.code ?? "?"} ${error.message ?? error}`,
+      );
+    } else if (!data || data.length === 0) {
+      console.error(
+        `stampPaymentMembership(): no payment row found for session ${sessionId} to stamp membership ${membershipId}`,
+      );
+    }
+  } catch (e) {
+    console.error(`stampPaymentMembership(): threw for session ${sessionId}`, e);
+  }
+}
+
 export async function closeSessionWithPayment(
   _prevState: ActionResult,
   formData: FormData
@@ -1396,6 +1429,9 @@ export async function closeSessionWithPayment(
   // alongside it purely so the bill can show the reduction.
   const totalAmount  = parseFloat(formData.get("total_amount")  as string);
   const discount     = parseFloat(formData.get("discount_amount") as string) || 0;
+  // A member's discount, when one was applied at the till. Re-verified below — the
+  // client's figure is never trusted for it.
+  const membershipId = ((formData.get("membership_id") as string) || "").trim() || null;
 
   const validMethods = ["cash", "online", "card", "mixed", "credit"];
   if (!validMethods.includes(method)) return { error: "Invalid payment method." };
@@ -1465,6 +1501,56 @@ export async function closeSessionWithPayment(
     !(billVisibility.canSeeTable(sess?.table_id ?? null) && billVisibility.canSeeRoom(sess?.room_id ?? null))
   ) {
     return { error: "You can only bill tables assigned to you." };
+  }
+
+  // ── Membership: re-verify the member and recompute their discount ───────────
+  // The member must belong to this restaurant and be active, the feature must be on,
+  // and the discount must be exactly the member % of the order total as THIS server
+  // reads it now — not as the till last saw it. The discount PIN check above still
+  // applies unchanged: a member discount is a discount.
+  if (membershipId) {
+    if (!sess) return { error: "This session could not be found." };
+
+    const [config, detail] = await Promise.all([
+      getRestaurantConfig(ru.restaurant_id),
+      getSessionDetail(sessionId),
+    ]);
+    if (!detail) return { error: "This session could not be found." };
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: memberRow, error: memberErr } = await (service as any)
+      .from("memberships")
+      .select("status, restaurant_id")
+      .eq("id", membershipId)
+      .eq("restaurant_id", ru.restaurant_id)
+      .maybeSingle();
+    // A failed lookup must never be read as a pass.
+    if (memberErr) return { error: "Could not verify the membership. Please try again." };
+
+    const base = Number(detail.total) || 0;
+    const resolved = resolveMembershipDiscount(
+      memberRow ? { status: memberRow.status as MembershipStatus, restaurant_id: memberRow.restaurant_id } : null,
+      {
+        restaurantId: ru.restaurant_id,
+        enabled: config.membershipEnabled,
+        percent: config.membershipPercent,
+        base,
+      },
+    );
+    if (!resolved.ok) return { error: resolved.error };
+    // Nothing on the bill = nothing for the member % to come off. Refuse rather than stamp
+    // a member onto a bill that gave them nothing (it would count as a visit).
+    if (resolved.discount <= 0) {
+      return { error: "There is nothing on this bill for a member discount. Remove the member to close it." };
+    }
+    if (Math.abs(discount - resolved.discount) > 0.01) {
+      return { error: "The membership discount changed. Re-apply the membership." };
+    }
+    // The payable must be that same base less the member discount, so the sale and the
+    // member's savings on record agree with each other.
+    if (Math.abs(totalAmount + discount - base) > 0.01) {
+      return { error: "The bill total changed. Re-apply the membership." };
+    }
   }
 
   if (method === "mixed") {
@@ -1537,6 +1623,9 @@ export async function closeSessionWithPayment(
       return { error: "Could not put this bill on credit. Please try again." };
     }
 
+    // The RPC wrote the payment row; mark it as a member's bill.
+    if (membershipId) await stampPaymentMembership(service, ru.restaurant_id, sessionId, membershipId);
+
     revalidatePath("/employee/dashboard");
     revalidatePath("/employee/credits");
     revalidatePath("/employee/sales");
@@ -1567,6 +1656,8 @@ export async function closeSessionWithPayment(
     payment_method: method,
     created_by:     ru.id,
   });
+
+  if (membershipId) await stampPaymentMembership(service, ru.restaurant_id, sessionId, membershipId);
 
   // Tell whoever handles billing. Routed by JOB, not by table group: a payment is the
   // cashier's business wherever in the building it came from.
@@ -2730,6 +2821,10 @@ export type PaidBill = {
   total: number;
   /** Knocked off at payment. Shown on the bill so `total` reconciles with the items above it. */
   discount: number;
+  /** The discount is a member's (payments.membership_id set) — print the membership label. */
+  membershipDiscount: boolean;
+  /** What the member % was taken of: a room bill's food total. Absent = the bill subtotal. */
+  membershipBase?: number;
   /**
    * A room bill only: how much of `total` was already settled by a deposit taken
    * earlier, split by how that deposit itself was tendered. 0 for a table/walk-in
@@ -2817,7 +2912,7 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
   const { data: p } = await (service as any)
     .from("payments")
     .select(
-      "id, bill_number, amount, total_amount, discount_amount, cash_amount, online_amount, card_amount, advance_amount, payment_method, created_at, created_by, session_id, restaurant_id, sessions ( type, bill_number, room_stay_id, customer_name, customer_phone, customer_address, restaurant_tables ( number ), rooms ( number, room_type_id ) ), credits ( credit_number, customer_name, customer_phone, paid_amount, balance )"
+      "id, bill_number, amount, total_amount, discount_amount, membership_id, cash_amount, online_amount, card_amount, advance_amount, payment_method, created_at, created_by, session_id, restaurant_id, sessions ( type, bill_number, room_stay_id, customer_name, customer_phone, customer_address, restaurant_tables ( number ), rooms ( number, room_type_id ) ), credits ( credit_number, customer_name, customer_phone, paid_amount, balance )"
     )
     .eq("id", paymentId)
     .maybeSingle();
@@ -2905,6 +3000,7 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
   const online = Number(p.online_amount ?? 0);
   const card = Number(p.card_amount ?? 0);
   const discount = Number(p.discount_amount ?? 0);
+  const isMember = !!p.membership_id;
   const advanceApplied = Number(p.advance_amount ?? 0);
   const credit = Array.isArray(p.credits) ? p.credits[0] ?? null : p.credits ?? null;
 
@@ -2922,6 +3018,8 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
   let roomGuest: PaidBill["customer"] = null;
   let advanceCash = 0;
   let advanceOnline = 0;
+  // What a member % was taken of: a room bill's food total (set below); else the subtotal.
+  let membershipBase: number | undefined;
   const stayId: string | null = p.sessions?.room_stay_id ?? null;
   if (stayId) {
     const [stayRes, chargesRes, typeRes, advancesRes] = await Promise.all([
@@ -3012,6 +3110,7 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
       });
       sections = view.sections;
       stayBlock = view.stay;
+      membershipBase = folio.foodTotal;
       roomGuest = {
         name: stayRow.guest_name ?? null,
         phone: stayRow.guest_phone ?? null,
@@ -3031,6 +3130,8 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
     card_amount: card,
     total,
     discount,
+    membershipDiscount: isMember && discount > 0,
+    membershipBase,
     advancePaid: advanceApplied,
     advanceCash,
     advanceOnline,

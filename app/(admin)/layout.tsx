@@ -1,6 +1,7 @@
 import { requireRestaurantStaff } from "@/lib/auth/guards";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ITEM_SALES_ACCESS, STOCK_ACCESS } from "@/lib/permissions";
+import { getRestaurantConfig } from "@/lib/restaurant-info";
 import { hasRooms, normalizeBusinessType } from "@/lib/business-type";
 import { AdminSidebar } from "./admin/_components/admin-sidebar";
 import { OfflineGate } from "@/components/pwa/offline-gate";
@@ -48,6 +49,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // entirely (not just visually) — the link never renders and the page redirects.
   const showRooms = hasRooms(normalizeBusinessType(restaurant?.type));
 
+  // Membership is a rarely-flipped superadmin toggle, so the cached config is fine. The page
+  // is admin-only (requireRestaurantAdmin), so the link is too.
+  const { membershipEnabled } = await getRestaurantConfig(restaurantUser.restaurant_id);
+
   return (
     // Read fresh on every request (not the 60s-cached config), so a currency change in
     // Settings shows on the very next navigation.
@@ -68,6 +73,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         showFinance={STOCK_ACCESS.canViewFinance(restaurantUser)}
         // Rooms only exist for a hotel / restaurant+hotel client.
         showRooms={showRooms}
+        showMembership={membershipEnabled && restaurantUser.role === "restaurant_admin"}
         // Settings (billing) is owner-only; the page redirects non-admins anyway.
         showSettings={restaurantUser.role === "restaurant_admin"}
       />
