@@ -12,6 +12,8 @@ import { normalizeCurrency } from "@/lib/currency";
 import { normalizeShiftHours, resolveRoomDayRule } from "@/lib/business-day";
 import { verifySecurityPin, logSecurityEvent } from "@/lib/security/authorize";
 import { requireRestaurantStaff } from "@/lib/auth/guards";
+import { getRestaurantConfig } from "@/lib/restaurant-info";
+import { resolveMembershipDiscount, type MembershipStatus } from "@/lib/membership";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -527,6 +529,8 @@ export type RoomStayPayment = {
   online: number;
   card: number;
   discount: number;
+  /** The discount is a member's (payments.membership_id set) — print the membership label. */
+  membership_discount: boolean;
   total: number;
   cashier_name: string | null;
   paid_at: string;
@@ -753,7 +757,7 @@ async function loadStayPayment(
   const { data: p } = await svc
     .from("payments")
     .select(
-      "id, bill_number, total_amount, discount_amount, cash_amount, online_amount, card_amount, payment_method, created_at, created_by, credits ( credit_number, customer_name, customer_phone, balance )"
+      "id, bill_number, total_amount, discount_amount, membership_id, cash_amount, online_amount, card_amount, payment_method, created_at, created_by, credits ( credit_number, customer_name, customer_phone, balance )"
     )
     .eq("session_id", sessionId)
     .order("created_at", { ascending: false })
@@ -782,6 +786,7 @@ async function loadStayPayment(
     online: Number(p.online_amount ?? 0),
     card: Number(p.card_amount ?? 0),
     discount: Number(p.discount_amount ?? 0),
+    membership_discount: !!p.membership_id && Number(p.discount_amount ?? 0) > 0,
     total: Number(p.total_amount ?? 0),
     cashier_name,
     paid_at: p.created_at,
@@ -1088,6 +1093,9 @@ export async function checkOutRoom(
   const online = parseFloat(String(formData.get("online_amount") ?? "0")) || 0;
   const card = parseFloat(String(formData.get("card_amount") ?? "0")) || 0;
   const discountRaw = parseFloat(String(formData.get("discount") ?? "0")) || 0;
+  // A member's discount, when one was applied at the desk. Re-verified below against the
+  // folio rebuilt from the database — the client's figure is never trusted for it.
+  const membershipId = String(formData.get("membership_id") ?? "").trim() || null;
 
   if (!stayId) return { error: "No stay selected." };
   if (!["cash", "online", "card", "mixed", "credit"].includes(method)) {
@@ -1095,7 +1103,10 @@ export async function checkOutRoom(
   }
   if (cash < 0 || online < 0 || card < 0) return { error: "Amounts cannot be negative." };
 
-  if (discountRaw > 0 && !hasPermission(ru, PERMISSIONS.APPLY_DISCOUNTS)) {
+  // A MANUAL discount needs `apply_discounts`. A member discount does not: its amount is
+  // fixed by the admin's membership %, not chosen by the cashier — but it still needs the
+  // discount PIN below, exactly like any other money coming off the till.
+  if (discountRaw > 0 && !membershipId && !hasPermission(ru, PERMISSIONS.APPLY_DISCOUNTS)) {
     return { error: "You don't have permission to apply a discount." };
   }
 
@@ -1108,7 +1119,7 @@ export async function checkOutRoom(
   // staff member can hit directly, so hiding the field client-side protects nothing on its
   // own. `verify_discount_pin` returns false when no PIN is configured, which is what makes
   // "no PIN" mean "discounts off" rather than "discounts unguarded".
-  if (discountRaw > 0) {
+  if (discountRaw > 0 || membershipId) {
     const pin = String(formData.get("discount_pin") ?? "").trim();
     if (!pin) return { error: "Enter the discount PIN to apply a discount." };
 
@@ -1135,16 +1146,58 @@ export async function checkOutRoom(
   const { svc, stay, charges, food, advances, config } = input;
   if (stay.status !== "active") return { error: "This guest has already checked out." };
 
-  const folio = buildFolio(
-    {
-      check_in_at: stay.check_in_at,
-      check_out_at: null, // billing to NOW — the guest is leaving this instant
-      room_rate: Number(stay.room_rate),
-    },
-    charges,
-    food,
-    { ...config, discount: discountRaw }
-  );
+  const billedStay = {
+    check_in_at: stay.check_in_at,
+    check_out_at: null, // billing to NOW — the guest is leaving this instant
+    room_rate: Number(stay.room_rate),
+  };
+
+  // What comes off the bill. A manual discount is the cashier's figure (authorized by the
+  // PIN above); a member discount is recomputed here and REPLACES it — never both.
+  let discount = discountRaw;
+
+  // ── Membership: re-verify the member and recompute their discount ───────────
+  // The base is the FOOD & DRINKS on this folio only — never room nights or extra charges
+  // (spec decision 13) — read from the same folio build the bill comes from, with no
+  // discount, so it is what the guest ate as the database has it now.
+  if (membershipId) {
+    const baseFolio = buildFolio(billedStay, charges, food, { ...config, discount: 0 });
+
+    const [restConfig, memberRes] = await Promise.all([
+      getRestaurantConfig(ru.restaurant_id),
+      svc
+        .from("memberships")
+        .select("status, restaurant_id")
+        .eq("id", membershipId)
+        .eq("restaurant_id", ru.restaurant_id)
+        .maybeSingle(),
+    ]);
+    // A failed lookup must never be read as a pass.
+    if (memberRes.error) return { error: "Could not verify the membership. Please try again." };
+    const memberRow = memberRes.data as { status: string; restaurant_id: string } | null;
+
+    const resolved = resolveMembershipDiscount(
+      memberRow ? { status: memberRow.status as MembershipStatus, restaurant_id: memberRow.restaurant_id } : null,
+      {
+        restaurantId: ru.restaurant_id,
+        enabled: restConfig.membershipEnabled,
+        percent: restConfig.membershipPercent,
+        base: baseFolio.foodTotal,
+      },
+    );
+    if (!resolved.ok) return { error: resolved.error };
+    // No food or drink on the folio = nothing for the member % to come off. Refuse rather
+    // than stamp a member onto a bill that gave them nothing (it would count as a visit).
+    if (resolved.discount <= 0) {
+      return { error: "There is no food or drink on this folio for a member discount. Remove the member to check out." };
+    }
+    if (Math.abs(discountRaw - resolved.discount) > 0.01) {
+      return { error: "The membership discount changed. Re-apply the membership." };
+    }
+    discount = resolved.discount;
+  }
+
+  const folio = buildFolio(billedStay, charges, food, { ...config, discount });
 
   const total = folio.grandTotal;
   const paid = cash + online + card;
@@ -1200,14 +1253,14 @@ export async function checkOutRoom(
     return { error: `The amount tendered must equal the balance of ${(await getCurrencyFor(ru.restaurant_id)).money2(balance)}.` };
   }
 
-  const { error } = await svc.rpc("check_out_room", {
+  const { data: checkout, error } = await svc.rpc("check_out_room", {
     p_restaurant_id: ru.restaurant_id,
     p_stay_id: stayId,
     p_total: total,
     // `total` is already net of this — buildFolio subtracted it. This records WHAT was
     // given away, so Sales and the Finance discount total can see it; without it the
     // discount reduced the cash taken and left no trace anywhere.
-    p_discount: discountRaw,
+    p_discount: discount,
     p_cash: cash,
     p_online: online,
     p_card: card,
@@ -1239,9 +1292,68 @@ export async function checkOutRoom(
     return { error: "Could not check the guest out. Please try again." };
   }
 
+  // The RPC wrote the checkout payment; mark it as a member's bill. Done after the fact,
+  // so a failure here is logged and never undoes a checkout that has already happened.
+  if (membershipId) {
+    const sessionId = (checkout as { session_id?: string } | null)?.session_id ?? input.sessionId;
+    await stampCheckoutMembership(svc, ru.restaurant_id, sessionId, membershipId, stayId);
+  }
+
   revalidatePath("/employee/dashboard");
   revalidatePath("/employee/sales");
   redirect("/employee/dashboard");
+}
+
+/**
+ * Stamps `membership_id` on the payment `check_out_room` just wrote.
+ *
+ * That payment hangs off the stay's SESSION, not `payments.room_stay_id` (the table is an
+ * XOR, and the RPC inserts with `session_id` on both its paid-in-full and credit paths —
+ * see 20260825000000_room_checkout_method_derived.sql). Deposits are not payments at all:
+ * they live in `room_advances`. So the newest payment on the session is this checkout's,
+ * and exactly that one row is stamped, by id.
+ */
+async function stampCheckoutMembership(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  svc: any,
+  restaurantId: string,
+  sessionId: string | null,
+  membershipId: string,
+  stayId: string,
+): Promise<void> {
+  try {
+    if (!sessionId) {
+      console.error(`stampCheckoutMembership(): no session for stay ${stayId} to stamp membership ${membershipId}`);
+      return;
+    }
+    const { data: row, error: findErr } = await svc
+      .from("payments")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("restaurant_id", restaurantId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (findErr || !row) {
+      console.error(
+        `stampCheckoutMembership(): no checkout payment found for stay ${stayId} (session ${sessionId}) to stamp membership ${membershipId}` +
+          (findErr ? ` — ${findErr.code ?? "?"} ${findErr.message ?? findErr}` : ""),
+      );
+      return;
+    }
+    const { error } = await svc
+      .from("payments")
+      .update({ membership_id: membershipId })
+      .eq("id", row.id)
+      .eq("restaurant_id", restaurantId);
+    if (error) {
+      console.error(
+        `stampCheckoutMembership(): could not stamp membership ${membershipId} on payment ${row.id} — ${error.code ?? "?"} ${error.message ?? error}`,
+      );
+    }
+  } catch (e) {
+    console.error(`stampCheckoutMembership(): threw for stay ${stayId}`, e);
+  }
 }
 
 // ─── Cancelling a stay ────────────────────────────────────────────────────────

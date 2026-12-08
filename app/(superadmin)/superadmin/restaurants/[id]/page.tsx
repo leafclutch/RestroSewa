@@ -53,10 +53,11 @@ export default async function RestaurantDetailPage({
             restaurantSlug={r.slug}
             restaurantId={r.id}
             businessType={normalizeBusinessType(r.type)}
+            membershipEnabled={r.membership_enabled}
           />
         </div>
 
-        <AddStaffForm restaurantId={r.id} businessType={normalizeBusinessType(r.type)} />
+        <AddStaffForm restaurantId={r.id} businessType={normalizeBusinessType(r.type)} membershipEnabled={r.membership_enabled} />
       </div>
     </div>
   );

@@ -23,6 +23,8 @@ import { SessionPrintButtons } from "./print-tickets";
 import type { RestaurantInfo, PrintStation } from "./print-tickets";
 import { DiscountUnitToggle } from "@/app/(employee)/employee/_components/discount-unit-toggle";
 import { formatPercent, resolveDiscount, type DiscountMode } from "@/lib/billing/discount";
+import { membershipDiscount } from "@/lib/membership";
+import { MembershipCheckout, type AppliedMember } from "@/app/(employee)/employee/_components/membership-checkout";
 import { useCurrency } from "@/components/currency-provider";
 
 
@@ -63,6 +65,9 @@ function PaymentForm({
   setDiscountAmt,
   discountMode,
   setDiscountMode,
+  membershipEnabled,
+  member,
+  setMember,
   accent,
   onClose,
 }: {
@@ -79,6 +84,12 @@ function PaymentForm({
   setDiscountAmt: (v: string) => void;
   discountMode: DiscountMode;
   setDiscountMode: (m: DiscountMode) => void;
+  /** Customer membership is switched on for this restaurant (superadmin). */
+  membershipEnabled: boolean;
+  /** The member applied to this bill — lifted to SessionClient like the discount. While
+   *  set, the member discount REPLACES the manual one. */
+  member: AppliedMember | null;
+  setMember: (m: AppliedMember | null) => void;
 }) {
   const cur = useCurrency();
   // A directly-controlled submit rather than `useActionState` + native `<form
@@ -173,7 +184,13 @@ function PaymentForm({
   // Capped at the order total so the payable can never go negative — the server
   // refuses that anyway, but the cashier should see it clamp as they type. With no PIN
   // configured there is no discount to speak of, so it's pinned to 0.
-  const discount = discountEnabled ? resolveDiscount(discountAmt, discountMode, orderTotal) : 0;
+  // A member's discount replaces the typed one. Both need the discount PIN, so with no
+  // PIN configured neither applies. The server recomputes the member figure on close.
+  const discount = !discountEnabled
+    ? 0
+    : member
+    ? membershipDiscount(orderTotal, member.percent)
+    : resolveDiscount(discountAmt, discountMode, orderTotal);
   const payable = Math.max(0, orderTotal - discount);
   // The server is the real gate; this just stops an obviously-incomplete submit.
   const discountPinValid = discount === 0 || /^\d{4}$/.test(discountPin);
@@ -200,6 +217,14 @@ function PaymentForm({
     setDiscountAmt(val);
     setCashAmt("");
     setOnlineAmt("");
+  }
+
+  // Applying or removing a member moves the payable too — same reset as a typed discount.
+  // The typed discount is cleared as well: the member discount replaces it, and Remove
+  // hands the cashier an empty field rather than a stale figure.
+  function handleMemberChange(m: AppliedMember | null) {
+    setMember(m);
+    handleDiscountChange("");
   }
 
   // Switching ₹ ↔ % reinterprets the typed number, so start the field over.
@@ -264,6 +289,8 @@ function PaymentForm({
           figure Sales, Finance and the reports all sum. */}
       <input type="hidden" name="total_amount"    value={payable.toFixed(2)} />
       <input type="hidden" name="discount_amount" value={discount.toFixed(2)} />
+      {/* The server re-verifies this member and recomputes their discount itself. */}
+      {member && discountEnabled && <input type="hidden" name="membership_id" value={member.id} />}
 
       {/* Tender split. Mixed drives cash/online from its own inputs, so it opts
           out of these pre-computed values. */}
@@ -320,6 +347,16 @@ function PaymentForm({
           <span className="tabular" style={{ color: "var(--color-ink)" }}>{cur.prefix}{orderTotal.toFixed(2)}</span>
         </div>
 
+        {membershipEnabled && (
+          <MembershipCheckout
+            base={orderTotal}
+            applied={discountEnabled ? member : null}
+            onApplied={handleMemberChange}
+            disabled={!discountEnabled}
+            disabledReason="Set a discount PIN in Settings to use membership discounts"
+          />
+        )}
+
         {discountEnabled ? (
           <>
             <div className="flex items-center justify-between gap-3">
@@ -327,7 +364,7 @@ function PaymentForm({
                 Discount
               </label>
               <div className="flex items-center gap-2">
-                <DiscountUnitToggle mode={discountMode} onChange={handleDiscountModeChange} />
+                {!member && <DiscountUnitToggle mode={discountMode} onChange={handleDiscountModeChange} />}
                 <Input
                   id="discount_input"
                   type="number"
@@ -335,7 +372,10 @@ function PaymentForm({
                   max={discountMode === "percent" ? 100 : orderTotal}
                   step="0.01"
                   placeholder={discountMode === "percent" ? "0" : "0.00"}
-                  value={discountAmt}
+                  // Locked while a member is applied — their discount replaces this one.
+                  value={member ? discount.toFixed(2) : discountAmt}
+                  disabled={!!member}
+                  title={member ? "Member discount applied — remove the member to type a discount." : undefined}
                   onChange={(e) => handleDiscountChange(e.target.value)}
                   className="max-w-[120px] text-right"
                 />
@@ -343,7 +383,7 @@ function PaymentForm({
             </div>
 
             {/* The other unit, so the cashier sees both ₹ and % whichever they typed. */}
-            {discount > 0 && (
+            {discount > 0 && !member && (
               <p className="text-xs text-right tabular" style={{ color: "var(--color-ink-mute)" }}>
                 {discountMode === "percent"
                   ? `= ${cur.prefix}${discount.toFixed(2)}`
@@ -1089,6 +1129,7 @@ export function SessionClient({
   canSeePIN = true,
   canUseCredit = false,
   discountEnabled = false,
+  membershipEnabled = false,
   canCancelOrders = false,
 }: {
   session: SessionDetail;
@@ -1103,6 +1144,8 @@ export function SessionClient({
   canSeePIN?: boolean;
   canUseCredit?: boolean;
   discountEnabled?: boolean;
+  /** Customer membership switched on for this restaurant (from getRestaurantConfig). */
+  membershipEnabled?: boolean;
   canCancelOrders?: boolean;
 }) {
   const cur = useCurrency();
@@ -1112,7 +1155,15 @@ export function SessionClient({
   // The payment form's discount, held here so the unpaid-bill preview prints it too.
   const [discountAmt, setDiscountAmt] = useState("");
   const [discountMode, setDiscountMode] = useState<DiscountMode>("amount");
-  const discount = discountEnabled ? resolveDiscount(discountAmt, discountMode, session.total) : 0;
+  // The member applied at Pay Now, held here for the same reason: the bill card and the
+  // unpaid-bill preview show the member discount too. It replaces the typed discount.
+  const [member, setMember] = useState<AppliedMember | null>(null);
+  const activeMember = membershipEnabled && discountEnabled ? member : null;
+  const discount = !discountEnabled
+    ? 0
+    : activeMember
+    ? membershipDiscount(session.total, activeMember.percent)
+    : resolveDiscount(discountAmt, discountMode, session.total);
   const hasOrders = session.items.length > 0;
   const accent = billAccentFor(session.type);
   // The payment card is a popup now, opened from Pay Now.
@@ -1236,7 +1287,16 @@ export function SessionClient({
             <span className="text-base font-medium" style={{ color: "var(--color-ink)" }}>Subtotal</span>
             <span className="text-sm tabular" style={{ color: "var(--color-ink)" }}>{cur.money2(session.total)}</span>
           </div>
-          {!isClosed && canCloseBills && discountEnabled ? (
+          {activeMember && !isClosed ? (
+            // A member is applied (at Pay Now): their discount replaces the typed one, so
+            // the field gives way to a read-only line. Remove the member at Pay Now to type.
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm min-w-0 truncate" style={{ color: "var(--color-ink-mute)" }}>
+                Member discount {activeMember.percent}% · {activeMember.name}
+              </span>
+              <span className="text-sm tabular shrink-0" style={{ color: "var(--color-ink-mute)" }}>− {cur.money2(discount)}</span>
+            </div>
+          ) : !isClosed && canCloseBills && discountEnabled ? (
             // Discount, right on the bill — without opening Pay Now. The SAME state the
             // payment popup reads, so whatever is typed here is already filled in there;
             // the PIN that authorizes it is still asked for at Pay Now.
@@ -1327,6 +1387,7 @@ export function SessionClient({
               canPrintTickets={canPrintTickets}
               canPrintBill={canCloseBills}
               discount={discount}
+              membershipDiscount={!!activeMember && discount > 0}
             />
           )}
 
@@ -1345,6 +1406,9 @@ export function SessionClient({
                 setDiscountAmt={setDiscountAmt}
                 discountMode={discountMode}
                 setDiscountMode={setDiscountMode}
+                membershipEnabled={membershipEnabled}
+                member={activeMember}
+                setMember={setMember}
                 accent={accent}
                 onClose={() => setPaying(false)}
               />

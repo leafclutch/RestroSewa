@@ -1,6 +1,7 @@
 import { requireRestaurantStaff } from "@/lib/auth/guards";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ITEM_SALES_ACCESS, STOCK_ACCESS } from "@/lib/permissions";
+import { getRestaurantConfig } from "@/lib/restaurant-info";
 import { hasRooms, normalizeBusinessType } from "@/lib/business-type";
 import { AdminSidebar } from "./admin/_components/admin-sidebar";
 import { OfflineGate } from "@/components/pwa/offline-gate";
@@ -48,6 +49,26 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // entirely (not just visually) — the link never renders and the page redirects.
   const showRooms = hasRooms(normalizeBusinessType(restaurant?.type));
 
+  // Membership is a rarely-flipped superadmin toggle, so the cached config is fine. The page
+  // is admin-only (requireRestaurantAdmin), so the link is too.
+  const { membershipEnabled } = await getRestaurantConfig(restaurantUser.restaurant_id);
+  const showMembership = membershipEnabled && restaurantUser.role === "restaurant_admin";
+
+  // Pending membership requests → the red count on the sidebar link. Fresh every request
+  // (a count, not the rows), and kept live by the "membership" realtime topic below.
+  let membershipPending = 0;
+  if (showMembership) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { count, error: pendingErr } = await (service as any)
+      .from("memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("restaurant_id", restaurantUser.restaurant_id)
+      .eq("status", "pending");
+    // A badge is a hint, never worth breaking the admin area over — log and show none.
+    if (pendingErr) console.error("[admin layout] pending membership count failed:", pendingErr.message);
+    else membershipPending = count ?? 0;
+  }
+
   return (
     // Read fresh on every request (not the 60s-cached config), so a currency change in
     // Settings shows on the very next navigation.
@@ -68,6 +89,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         showFinance={STOCK_ACCESS.canViewFinance(restaurantUser)}
         // Rooms only exist for a hotel / restaurant+hotel client.
         showRooms={showRooms}
+        showMembership={showMembership}
+        membershipPending={membershipPending}
         // Settings (billing) is owner-only; the page redirects non-admins anyway.
         showSettings={restaurantUser.role === "restaurant_admin"}
       />
@@ -83,6 +106,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {/* A settings change (closing hour, currency, name, logo…) touches every
           admin screen, so it is handled once here rather than on each page. */}
       <RealtimeRefresh topics={["settings"]} />
+      {/* A request made at the till updates the sidebar count without a reload. */}
+      {showMembership && <RealtimeRefresh topics={["membership"]} />}
 
       {/* The admin surface writes too — menu prices, stock, payroll — so it gets the
           same refusal-to-write-offline as the floor. */}

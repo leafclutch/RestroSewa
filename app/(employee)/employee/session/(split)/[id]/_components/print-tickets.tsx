@@ -319,6 +319,7 @@ export function SessionPrintButtons({
   canPrintTickets,
   canPrintBill,
   discount = 0,
+  membershipDiscount = false,
 }: {
   session: SessionDetail;
   restaurant: RestaurantInfo;
@@ -331,6 +332,8 @@ export function SessionPrintButtons({
   /** What the cashier has typed into the payment form so far — printed on the unpaid
    *  bill so the customer sees the reduction before paying. */
   discount?: number;
+  /** The discount is a member's — the bill reads "Discount 10%" with "(Membership discount)" underneath. */
+  membershipDiscount?: boolean;
 }) {
   const router = useRouter();
   // Which docket's preview is open (station key), or "bill", or a `reprint:<id>`, or null.
@@ -705,6 +708,7 @@ export function SessionPrintButtons({
             at={at}
             items={billItems}
             discount={discount}
+            membershipDiscount={membershipDiscount}
             customer={
               // Walk-in carries name/phone/address; a table bill's own customer
               // block is name-only (see updateTableCustomerName) — the other two

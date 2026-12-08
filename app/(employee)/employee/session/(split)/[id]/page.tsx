@@ -190,6 +190,7 @@ export default async function SessionPage({
         canUseCredit={canUseCredit}
         canCancelOrders={canCancelOrders}
         discountEnabled={discountEnabled}
+        membershipEnabled={config.membershipEnabled}
       />
     </SessionSplitView>
   );

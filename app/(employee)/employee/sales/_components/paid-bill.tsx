@@ -92,6 +92,8 @@ export function PaidBillButton({
             sections={bill.sections}
             stay={bill.stay}
             discount={bill.discount}
+            membershipDiscount={bill.membershipDiscount}
+            membershipBase={bill.membershipBase}
             advancePaid={bill.advancePaid}
             advanceCash={bill.advanceCash}
             advanceOnline={bill.advanceOnline}

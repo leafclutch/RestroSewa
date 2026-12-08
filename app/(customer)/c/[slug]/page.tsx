@@ -185,7 +185,7 @@ export default async function CustomerMenuPage({
         categories={categoriesWithItems}
         items={allItems}
         variants={variants}
-        menuImages={menuImages}
+        menuImages={menuImages ?? []}
         initialNotifState={initialNotifState}
         initialActivationStatus={initialActivationStatus}
       />
