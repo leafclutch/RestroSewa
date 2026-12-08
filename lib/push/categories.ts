@@ -37,6 +37,8 @@ export const NOTIFICATION_CATEGORIES = {
   stock: "Low stock",
   // Room-service orders and room requests.
   room_service: "Room service",
+  // A customer applied for membership and it is waiting for someone to accept it.
+  membership: "Membership requests",
 } as const;
 
 export type NotificationCategory = keyof typeof NOTIFICATION_CATEGORIES;
@@ -67,6 +69,8 @@ const CATEGORY_OF: Record<string, NotificationCategory> = {
 
   // Front-of-house money.
   payment_received: "billing",
+
+  membership_request: "membership",
 };
 
 export function categoryOf(type: string): NotificationCategory | null {
@@ -82,4 +86,5 @@ export const CATEGORY_HINT: Record<NotificationCategory, string> = {
   finance: "Takings and daily finance alerts",
   stock: "Products running low or out of stock",
   room_service: "Room-service orders and room requests",
+  membership: "New membership applications waiting for approval",
 };

@@ -347,3 +347,53 @@ export async function notifyStaff(
     console.error("[push] notifyStaff failed:", err);
   }
 }
+
+/**
+ * A customer's membership application is waiting for approval (Manual accept mode).
+ *
+ * Goes to whoever can ACT on it: the restaurant admin, and staff holding Manage
+ * Membership. Admins land on the admin Membership page; staff on their dashboard's
+ * Membership section. Muting the "Membership requests" category silences it.
+ *
+ * Never throws — a failed push must not fail the application, which is already saved
+ * and shows in the Requests list regardless.
+ */
+export async function notifyMembershipRequest(
+  restaurantId: string,
+  applicant: { name: string }
+): Promise<void> {
+  try {
+    const service = createServiceClient();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: staff } = await (service as any)
+      .from("restaurant_users")
+      .select("id, role, permissions")
+      .eq("restaurant_id", restaurantId)
+      .eq("is_active", true)
+      .is("deleted_at", null);
+
+    const permitted = ((staff ?? []) as StaffViewer[]).filter((v) =>
+      hasAnyPermission(v, [PERMISSIONS.MANAGE_MEMBERSHIP])
+    );
+    const wanted = new Set(await dropMuted(permitted.map((v) => v.id), "membership"));
+    if (wanted.size === 0) return;
+
+    const admins = permitted.filter((v) => wanted.has(v.id) && v.role === "restaurant_admin").map((v) => v.id);
+    const others = permitted.filter((v) => wanted.has(v.id) && v.role !== "restaurant_admin").map((v) => v.id);
+
+    const base = {
+      title: "New membership request",
+      body: `${applicant.name} applied for membership. Tap to review.`,
+      // One tray entry per restaurant: a burst of applications replaces rather than stacks.
+      tag: `membership-request-${restaurantId}`,
+    };
+    const results = await Promise.all([
+      sendToUsers(admins, { ...base, url: "/admin/membership" }),
+      sendToUsers(others, { ...base, url: "/employee/dashboard?focus=membership" }),
+    ]);
+    const sent = results.reduce((n, r) => n + r.sent, 0);
+    if (sent === 0) console.log(`[push] membership_request: no subscribed device among ${wanted.size} recipient(s)`);
+  } catch (err) {
+    console.error("[push] notifyMembershipRequest failed:", err);
+  }
+}

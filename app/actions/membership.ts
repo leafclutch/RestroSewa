@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
 import { hasPermission, PERMISSIONS, NAV_ACCESS } from "@/lib/permissions";
 import { getRestaurantConfig, revalidateRestaurantInfo } from "@/lib/restaurant-info";
+import { notifyMembershipRequest } from "@/lib/push/send";
+import { afterResponse } from "@/lib/push/after";
 import {
   applicationOutcome,
   normalizePhone,
@@ -151,6 +153,7 @@ export async function applyForMembership(
       .eq("restaurant_id", ru.restaurant_id);
     if (error) return { error: "Could not save the application." };
     revalidateMembership();
+    if (status === "pending") afterResponse(() => notifyMembershipRequest(ru.restaurant_id, { name }));
     return { status, id: existing.id as string };
   }
 
@@ -175,6 +178,9 @@ export async function applyForMembership(
     return { error: error.code === "23505" ? DUPLICATE : "Could not save the application." };
   }
   revalidateMembership();
+  // Only a request someone must act on (Manual accept) earns a push; Auto-accepted
+  // members need nothing from anyone.
+  if (status === "pending") afterResponse(() => notifyMembershipRequest(ru.restaurant_id, { name }));
   return { status, id: created.id as string };
 }
 

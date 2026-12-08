@@ -101,11 +101,11 @@ export function MembershipManager({
     </button>
   );
 
-  const tabBtn = (key: "requests" | "members", label: string) => (
+  const tabBtn = (key: "requests" | "members", label: string, badge = 0) => (
     <button
       type="button"
       onClick={() => setTab(key)}
-      className="px-3 py-1.5 text-sm rounded-lg"
+      className="px-3 py-1.5 text-sm rounded-lg inline-flex items-center gap-1.5"
       style={{
         color: tab === key ? "#fff" : "var(--color-ink-mute)",
         background: tab === key ? "var(--color-primary)" : "transparent",
@@ -113,6 +113,15 @@ export function MembershipManager({
       }}
     >
       {label}
+      {/* Waiting requests get the same red notification count as the sidebar link. */}
+      {badge > 0 && (
+        <span
+          className="inline-flex items-center justify-center rounded-full text-[10px] font-semibold leading-none"
+          style={{ background: "#e5484d", color: "#fff", minWidth: 18, height: 18, padding: "0 5px" }}
+        >
+          {badge > 9 ? "9+" : badge}
+        </span>
+      )}
     </button>
   );
 
@@ -122,7 +131,7 @@ export function MembershipManager({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
-          {tabBtn("requests", `Requests (${pending.length})`)}
+          {tabBtn("requests", "Requests", pending.length)}
           {tabBtn("members", "Members")}
         </div>
         {canManage && (

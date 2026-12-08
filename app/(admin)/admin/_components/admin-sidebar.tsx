@@ -106,16 +106,31 @@ const isActive = (pathname: string, item: NavItem) =>
 // breakpoints rather than state, so there is no toggle to get out of sync — the
 // same markup is a rail at md and a full sidebar at lg. In the drawer, where
 // there is always room, labels always show.
+/** Red count pill, notification style. "9+" past nine so it never outgrows the row. */
+function CountBadge({ count, className = "" }: { count: number; className?: string }) {
+  return (
+    <span
+      className={"items-center justify-center rounded-full text-[10px] font-semibold leading-none " + className}
+      style={{ background: "#e5484d", color: "#fff", minWidth: 18, height: 18, padding: "0 5px" }}
+    >
+      {count > 9 ? "9+" : count}
+    </span>
+  );
+}
+
 function NavLink({
   item,
   pathname,
   rail = false,
   onNavigate,
+  badge = 0,
 }: {
   item: NavItem;
   pathname: string;
   rail?: boolean;
   onNavigate?: () => void;
+  /** Items waiting on the user (e.g. pending membership requests). 0 = no badge. */
+  badge?: number;
 }) {
   const active = isActive(pathname, item);
   const Icon = item.icon;
@@ -125,7 +140,7 @@ function NavLink({
       onClick={onNavigate}
       // The label is the accessible name at lg; on the rail the icon is alone, so
       // it needs one of its own or the link reads as empty to a screen reader.
-      aria-label={item.label}
+      aria-label={badge > 0 ? `${item.label} (${badge} pending)` : item.label}
       title={rail ? item.label : undefined}
       className={
         "flex items-center gap-2.5 py-2 rounded-lg text-sm transition-colors " +
@@ -137,8 +152,15 @@ function NavLink({
         fontWeight: active ? 400 : 300,
       }}
     >
-      <Icon size={16} strokeWidth={1.75} />
+      <span className="relative inline-flex">
+        <Icon size={16} strokeWidth={1.75} />
+        {/* On the icon-only rail the count rides on the icon itself. */}
+        {badge > 0 && rail && (
+          <CountBadge count={badge} className="lg:hidden absolute -top-2 -right-2.5 inline-flex" />
+        )}
+      </span>
       <span className={rail ? "hidden lg:inline" : undefined}>{item.label}</span>
+      {badge > 0 && <CountBadge count={badge} className={"ml-auto " + (rail ? "hidden lg:inline-flex" : "inline-flex")} />}
     </Link>
   );
 }
@@ -154,6 +176,7 @@ function NavLinks({
   showRooms,
   showMembership,
   showSettings,
+  membershipPending = 0,
   rail = false,
   onNavigate,
 }: {
@@ -167,6 +190,7 @@ function NavLinks({
   showRooms: boolean;
   showMembership: boolean;
   showSettings: boolean;
+  membershipPending?: number;
   rail?: boolean;
   onNavigate?: () => void;
 }) {
@@ -180,7 +204,14 @@ function NavLinks({
   return (
     <>
       {baseItems.map((item) => (
-        <NavLink key={item.href} item={item} pathname={pathname} rail={rail} onNavigate={onNavigate} />
+        <NavLink
+          key={item.href}
+          item={item}
+          pathname={pathname}
+          rail={rail}
+          onNavigate={onNavigate}
+          badge={item.href === "/admin/membership" ? membershipPending : 0}
+        />
       ))}
 
       {stockItems.length > 0 && (
@@ -223,6 +254,7 @@ export function AdminSidebar({
   showRooms = false,
   showMembership = false,
   showSettings = false,
+  membershipPending = 0,
 }: {
   restaurantName: string;
   restaurantLogo?: string | null;
@@ -235,6 +267,8 @@ export function AdminSidebar({
   showRooms?: boolean;
   showMembership?: boolean;
   showSettings?: boolean;
+  /** Pending membership requests — a red count on the Membership link. */
+  membershipPending?: number;
 }) {
   const pathname = usePathname();
   const [logoutPending, startLogout] = useTransition();
@@ -296,7 +330,7 @@ export function AdminSidebar({
         {/* The nav itself scrolls if it ever outgrows the viewport, so Sign out
             can never be pushed off-screen. */}
         <nav className="flex-1 min-h-0 overflow-y-auto px-2 lg:px-3 py-4 flex flex-col gap-0.5">
-          <NavLinks pathname={pathname} showStock={showStock} showPurchases={showPurchases} showVendors={showVendors} showItemSales={showItemSales} showExpenses={showExpenses} showFinance={showFinance} showRooms={showRooms} showMembership={showMembership} showSettings={showSettings} rail />
+          <NavLinks pathname={pathname} showStock={showStock} showPurchases={showPurchases} showVendors={showVendors} showItemSales={showItemSales} showExpenses={showExpenses} showFinance={showFinance} showRooms={showRooms} showMembership={showMembership} showSettings={showSettings} membershipPending={membershipPending} rail />
         </nav>
 
         <div
@@ -349,7 +383,17 @@ export function AdminSidebar({
           className="-ml-1 w-9 h-9 flex items-center justify-center rounded-lg shrink-0"
           style={{ color: "rgba(255,255,255,0.75)" }}
         >
-          <Menu size={20} strokeWidth={1.5} />
+          <span className="relative inline-flex">
+            <Menu size={20} strokeWidth={1.5} />
+            {/* The drawer hides the Membership link on a phone, so flag waiting requests here. */}
+            {showMembership && membershipPending > 0 && (
+              <span
+                aria-hidden
+                className="absolute -top-1 -right-1 rounded-full"
+                style={{ width: 9, height: 9, background: "#e5484d", border: "1.5px solid var(--color-brand-dark)" }}
+              />
+            )}
+          </span>
         </button>
 
         <Link href="/admin/dashboard" className="flex-1 min-w-0 flex items-center gap-2">
@@ -408,6 +452,7 @@ export function AdminSidebar({
                 showRooms={showRooms}
                 showMembership={showMembership}
                 showSettings={showSettings}
+                membershipPending={membershipPending}
                 onNavigate={() => setMobileOpen(false)}
               />
             </nav>
