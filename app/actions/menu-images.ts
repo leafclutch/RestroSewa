@@ -30,9 +30,26 @@ function revalidateMenuImages() {
   revalidatePath("/c", "layout");
 }
 
-/** The gallery, in display order. Public data — the customer menu reads it unauthenticated. */
-export async function getMenuImages(restaurantId: string): Promise<MenuImage[]> {
-  if (!restaurantId) return [];
+/** Is the "Menu image" option switched on for this restaurant? Set by the superadmin. */
+async function menuImagesEnabled(restaurantId: string): Promise<boolean> {
+  const service = createServiceClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data } = await (service as any)
+    .from("restaurants")
+    .select("menu_images_enabled")
+    .eq("id", restaurantId)
+    .maybeSingle();
+  return data?.menu_images_enabled === true;
+}
+
+/**
+ * The gallery, in display order — or `null` when the restaurant does not have the
+ * "Menu image" option, so callers hide the feature entirely. Public data — the
+ * customer menu reads it unauthenticated.
+ */
+export async function getMenuImages(restaurantId: string): Promise<MenuImage[] | null> {
+  if (!restaurantId) return null;
+  if (!(await menuImagesEnabled(restaurantId))) return null;
   const service = createServiceClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (service as any)
@@ -47,6 +64,9 @@ export async function getMenuImages(restaurantId: string): Promise<MenuImage[]> 
 export async function uploadMenuImage(formData: FormData): Promise<ActionResult> {
   const ru = await getRestaurantUser();
   if (!hasPermission(ru, PERMISSIONS.MANAGE_MENU)) return { error: "Permission denied." };
+  if (!(await menuImagesEnabled(ru.restaurant_id))) {
+    return { error: "Menu image is not enabled for this restaurant." };
+  }
 
   const file = formData.get("image");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a photo to upload." };

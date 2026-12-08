@@ -66,7 +66,8 @@ export default function NewRestaurantPage() {
   const [maxTables, setMaxTables] = useState(TIER_DEFAULTS.free.tables);
   const [maxRooms, setMaxRooms] = useState(TIER_DEFAULTS.free.rooms);
   const [orderingEnabled, setOrderingEnabled] = useState(true);
-  const [qrMode, setQrMode] = useState<"ordering_enabled" | "ordering_no_pin" | "view_only">("ordering_enabled");
+  const [qrMode, setQrMode] = useState<"ordering_enabled" | "ordering_no_pin" | "view_only">("ordering_no_pin");
+  const [menuImagesEnabled, setMenuImagesEnabled] = useState(false);
 
   useEffect(() => {
     if (state && "redirectTo" in state) {
@@ -384,6 +385,49 @@ export default function NewRestaurantPage() {
                 </label>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Menu image — photos of the printed menu card on the QR menu. Off by default. */}
+        <div
+          className="flex flex-col gap-3 rounded-lg border px-4 py-4"
+          style={{ borderColor: "var(--color-hairline)", background: "var(--color-canvas-soft)" }}
+        >
+          <p
+            className="text-xs font-medium uppercase"
+            style={{ color: "var(--color-ink-mute)", letterSpacing: "0.08em" }}
+          >
+            Menu image
+          </p>
+          <div className="flex gap-3">
+            {([true, false] as const).map((v) => (
+              <label
+                key={String(v)}
+                className="flex items-center gap-2 cursor-pointer text-sm px-3 py-2.5 rounded-lg border flex-1"
+                style={{
+                  borderColor: menuImagesEnabled === v ? "var(--color-primary)" : "var(--color-hairline-input)",
+                  background: menuImagesEnabled === v ? "rgba(99,102,241,0.06)" : "var(--color-canvas)",
+                  color: "var(--color-ink)",
+                }}
+              >
+                <input
+                  type="radio"
+                  name="menu_images_enabled"
+                  value={String(v)}
+                  checked={menuImagesEnabled === v}
+                  onChange={() => setMenuImagesEnabled(v)}
+                  className="accent-indigo-500"
+                />
+                <span>
+                  <span className="font-medium block text-xs">{v ? "Enabled" : "Disabled"}</span>
+                  <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>
+                    {v
+                      ? "Upload menu card photos; guests see them on the QR menu"
+                      : "No menu card photos"}
+                  </span>
+                </span>
+              </label>
+            ))}
           </div>
         </div>
 

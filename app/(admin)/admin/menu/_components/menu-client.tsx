@@ -1392,8 +1392,9 @@ export function MenuClient({
   items: MenuItemRow[];
   workstations: WorkstationRow[];
   restaurantId: string;
-  /** Menu card photos — shown to guests from the QR menu's right-edge button. */
-  images: MenuImage[];
+  /** Menu card photos — shown to guests from the QR menu's right-edge button.
+   *  `null` when the restaurant doesn't have the "Menu image" option: panel hidden. */
+  images: MenuImage[] | null;
 }) {
   const [addingCategory, setAddingCategory] = useState(false);
 
@@ -1406,7 +1407,7 @@ export function MenuClient({
     // of its card while every other section (Tables, Rooms, Sales) filled the width. Full width
     // now; the rows below manage their own layout at every size.
     <div className="flex flex-col gap-4 w-full">
-      <MenuImagesPanel images={images} />
+      {images && <MenuImagesPanel images={images} />}
       <div className="flex items-center justify-between">
         <p className="text-base" style={{ color: "var(--color-ink-mute)" }}>
           {categories.length} categories · {items.length} items
