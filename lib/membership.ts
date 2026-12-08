@@ -59,10 +59,11 @@ export function resolveMembershipDiscount(
 }
 
 /**
- * The printed bill line for a member's discount, e.g. "Discount 10% (Membership discount)".
+ * The printed bill line for a member's discount, e.g. "Discount 10%". The bill prints
+ * "(Membership discount)" on a small line underneath — together they were too wide for the paper.
  * `base` is what the member percent was taken OF: the bill subtotal for a table / walk-in
  * bill, the food & drinks total for a room bill (never the whole folio).
  */
 export function membershipDiscountLabel(discount: number, base: number): string {
-  return `Discount ${formatPercent(discount, base)} (Membership discount)`;
+  return `Discount ${formatPercent(discount, base)}`;
 }

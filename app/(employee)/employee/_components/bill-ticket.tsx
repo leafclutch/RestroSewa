@@ -408,8 +408,10 @@ export function Divider() {
 export function Line({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: bold ? 700 : 400 }}>
-      <span>{label}</span>
-      <span style={{ textAlign: "right" }}>{value}</span>
+      <span style={{ minWidth: 0 }}>{label}</span>
+      {/* The amount never wraps or shrinks: a long label wraps on its own side instead of
+          pushing the figure onto a second line, out of the right-hand column. */}
+      <span style={{ textAlign: "right", whiteSpace: "nowrap", flexShrink: 0 }}>{value}</span>
     </div>
   );
 }
@@ -503,7 +505,7 @@ export function BillTicket({
   /** Knocked off at payment. The pre-payment preview passes whatever the cashier has
    *  typed into the payment form so far, so the customer sees it before paying. */
   discount?: number;
-  /** The discount above is a member's: the line reads "Discount 10% (Membership discount)"
+  /** The discount above is a member's: the line reads "Discount 10%" with "(Membership discount)" underneath
    *  instead of "Discount (10%)". Callers pass it only for a member-discounted bill. */
   membershipDiscount?: boolean;
   /** What the member percent was taken OF, so the printed % is right. Omit for a table /
@@ -711,6 +713,11 @@ export function BillTicket({
           }
           value={`- ${cur.money2(discount)}`}
         />
+      )}
+      {/* "(Membership discount)" sits on its own small line under the discount: on one line
+          with "Discount 10%" it was too wide for the paper and pushed the amount down. */}
+      {discount > 0 && membershipDiscount && (
+        <div style={{ fontSize: "0.85em", lineHeight: 1.2 }}>(Membership discount)</div>
       )}
       <div style={{ borderTop: "1px solid #000", margin: "6px 0" }} />
       <Line label={discount > 0 ? "TOTAL PAYABLE" : "GRAND TOTAL"} value={cur.money2(grandTotal)} bold />

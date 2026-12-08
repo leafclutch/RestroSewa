@@ -332,7 +332,7 @@ export function SessionPrintButtons({
   /** What the cashier has typed into the payment form so far — printed on the unpaid
    *  bill so the customer sees the reduction before paying. */
   discount?: number;
-  /** The discount is a member's — the bill line reads "Discount 10% (Membership discount)". */
+  /** The discount is a member's — the bill reads "Discount 10%" with "(Membership discount)" underneath. */
   membershipDiscount?: boolean;
 }) {
   const router = useRouter();

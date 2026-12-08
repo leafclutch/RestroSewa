@@ -68,8 +68,8 @@ test("resolveMembershipDiscount", () => {
 });
 
 test("membershipDiscountLabel prints the % relative to the base it was taken of", () => {
-  assert.equal(membershipDiscountLabel(100, 1000), "Discount 10% (Membership discount)");
+  assert.equal(membershipDiscountLabel(100, 1000), "Discount 10%");
   // room bill: 10% of a 500 food total on a 2,500 folio must read 10%, not 2%
-  assert.equal(membershipDiscountLabel(50, 500), "Discount 10% (Membership discount)");
-  assert.equal(membershipDiscountLabel(0, 0), "Discount 0% (Membership discount)");
+  assert.equal(membershipDiscountLabel(50, 500), "Discount 10%");
+  assert.equal(membershipDiscountLabel(0, 0), "Discount 0%");
 });
