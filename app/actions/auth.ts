@@ -280,7 +280,13 @@ export async function loginWithPin(
   return { redirectTo: "/employee/dashboard" };
 }
 
-export async function logout() {
+/**
+ * `pushEndpoint` is THIS device's push address, when it has one. Its row is dropped so a
+ * signed-out phone stops receiving the account's alerts. The browser keeps its
+ * subscription, so the next person to sign in here gets it re-pointed to them by
+ * `PushOwnerSync` without being asked again.
+ */
+export async function logout(pushEndpoint?: string | null) {
   const supabase = await createClient();
 
   // Work out WHICH restaurant this person belongs to *before* signing out (afterwards there's no
@@ -297,9 +303,20 @@ export async function logout() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: ru } = await (service as any)
       .from("restaurant_users")
-      .select("restaurant_id")
+      .select("id, restaurant_id")
       .eq("auth_user_id", user.id)
       .maybeSingle();
+    if (ru?.id && typeof pushEndpoint === "string" && pushEndpoint) {
+      // Scoped to the caller's own row, like unsubscribeFromPush. Best effort: a failure
+      // here must never block signing out.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: pushErr } = await (service as any)
+        .from("push_subscriptions")
+        .delete()
+        .eq("endpoint", pushEndpoint)
+        .eq("restaurant_user_id", ru.id);
+      if (pushErr) console.error("[logout] push release failed:", pushErr.message);
+    }
     if (ru?.restaurant_id) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: r } = await (service as any)

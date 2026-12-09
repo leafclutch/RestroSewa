@@ -5,6 +5,7 @@ import { getActiveNotifications } from "@/app/actions/notifications";
 import { StaffNav } from "./employee/_components/staff-nav";
 import { PullToRefresh } from "@/components/pwa/pull-to-refresh";
 import { OfflineGate } from "@/components/pwa/offline-gate";
+import { PushOwnerSync } from "@/components/pwa/push-owner-sync";
 import { SubscriptionWatermark } from "@/components/subscription-watermark";
 import { subscriptionDaysRemaining } from "@/lib/subscription";
 import { CurrencyProvider } from "@/components/currency-provider";
@@ -88,6 +89,8 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
           than one that plainly refuses — the first sends someone away believing the
           table is settled. */}
       <OfflineGate />
+      {/* This device's alerts belong to whoever is signed in now. */}
+      <PushOwnerSync />
       <SubscriptionWatermark daysRemaining={daysRemaining} />
     </div>
     </CurrencyProvider>

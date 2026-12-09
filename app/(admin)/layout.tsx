@@ -5,6 +5,7 @@ import { getRestaurantConfig } from "@/lib/restaurant-info";
 import { hasRooms, normalizeBusinessType } from "@/lib/business-type";
 import { AdminSidebar } from "./admin/_components/admin-sidebar";
 import { OfflineGate } from "@/components/pwa/offline-gate";
+import { PushOwnerSync } from "@/components/pwa/push-owner-sync";
 import { SubscriptionWatermark } from "@/components/subscription-watermark";
 import { subscriptionDaysRemaining } from "@/lib/subscription";
 import { CurrencyProvider } from "@/components/currency-provider";
@@ -112,6 +113,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {/* The admin surface writes too — menu prices, stock, payroll — so it gets the
           same refusal-to-write-offline as the floor. */}
       <OfflineGate />
+      {/* This device's alerts belong to whoever is signed in now. */}
+      <PushOwnerSync />
       <SubscriptionWatermark daysRemaining={daysRemaining} />
     </div>
     </CurrencyProvider>

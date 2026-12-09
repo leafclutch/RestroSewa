@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { logout } from "@/app/actions/auth";
+import { currentPushEndpoint } from "@/lib/pwa/push-endpoint";
 import { CalendarDays, Clock, Home, LogOut } from "lucide-react";
 import { RestaurantLogo } from "@/components/branding/restaurant-logo";
 import { NotificationBell } from "./notification-bell";
@@ -168,7 +169,7 @@ export function StaffNav({
       <button
         type="button"
         disabled={pending}
-        onClick={() => startTransition(async () => { await logout(); })}
+        onClick={() => startTransition(async () => { await logout(await currentPushEndpoint()); })}
         className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-sm transition-colors hover:bg-white/5 active:bg-white/10"
         style={{ color: "rgba(255,255,255,0.4)" }}
       >
