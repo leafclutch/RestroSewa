@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 import { logout } from "@/app/actions/auth";
+import { currentPushEndpoint } from "@/lib/pwa/push-endpoint";
 import {
   LayoutDashboard,
   BookOpen,
@@ -278,7 +279,7 @@ export function AdminSidebar({
   useBodyScrollLock(mobileOpen);
 
   function handleLogout() {
-    startLogout(async () => { await logout(); });
+    startLogout(async () => { await logout(await currentPushEndpoint()); });
   }
 
   return (
