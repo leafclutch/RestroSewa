@@ -6,8 +6,71 @@ changes in `changelog.md`, and reset this file to the template below.
 ---
 
 ## Current Feature
-**Unit-wise order item cancellation (2026-08-17) — CODE COMPLETE, all 5 migrations applied and
-verified on DEV. Production migrations PENDING.**
+**Superadmin usage analytics (started 2026-12-10).** Plan + decisions:
+`memory-bank/plan-superadmin-usage-analytics.md` — follow its build order.
+
+**Step 1 DONE (2026-12-10) — activity SQL + pure helpers.**
+- `20261210000000_superadmin_activity.sql`, **applied to DEV only**:
+  `superadmin_activity(p_from, p_to, p_restaurant)` (Kathmandu dates, both inclusive, one row per
+  restaurant per active day), `superadmin_last_activity()`, four `(restaurant_id, time)` indexes.
+  Execute revoked from public/anon/authenticated — service_role only (verified).
+- ⚠️ **QR detection changed from the plan.** `created_by IS NULL` alone is wrong: `created_by` is
+  `ON DELETE SET NULL` and staff are hard-deleted (`app/actions/staff.ts:233`), so a deleted
+  waiter's orders would read as QR. Added `session_orders.via_qr`, set by a BEFORE INSERT trigger
+  when `created_by` is null at insert time — right for the currently deployed build too, and a
+  later staff delete can't move it. Backfill can't separate orders of staff deleted BEFORE today.
+- Verified on DEV: all 8 metrics equal independent raw counts for both restaurants; trigger tags
+  guest=true / staff=false (rolled-back test).
+- `lib/usage-analytics.ts` (period range, row normalising, per-restaurant totals, zero-fill,
+  daysSince) + `lib/usage-analytics.test.ts` 10/10.
+
+**Steps 2–4 DONE (2026-12-10) + superadmin made responsive/desktop-wide.**
+- `20261210000100_superadmin_activity_totals.sql` (DEV only): one row per restaurant for a
+  period. ⚠️ Needed because PostgREST's 1000-row cap applies to RPC results too — summing
+  `superadmin_activity` day rows in JS would silently drop rows past ~34 restaurants × 30 days.
+- `app/actions/superadmin-analytics.ts`: `getUsageRanking(period)`, `getRestaurantUsage(id, period)`.
+  Sales are per restaurant in its own currency (`settings.currency`) — never summed across.
+- Dashboard: Usage section (period switch via `?period=`, 5 stat tiles, sortable table on `lg+`,
+  cards + sort select below `lg`), idle (≥3 days / never) flagged with icon + words; directory
+  cards now a 1/2/3-column grid. Container widened from `max-w-3xl` to `max-w-[1400px]`.
+- Restaurant detail: Usage section (6 tiles + three single-series bar charts as small
+  multiples, hidden for "Today"); page `p-8 max-w-2xl` → responsive padding, `max-w-6xl`.
+- Responsive fixes on new-restaurant, staff forms, permissions modal, detail card.
+- Recharts 3.11.3 added. Chart tokens `--viz-1..3`, `--viz-grid`, `--viz-axis` in globals.css
+  (light + `.dark`), validated with the dataviz validator on #ffffff / #0f111a.
+- Verified: tsc clean, build clean, `npm test` 232/232, RPCs 200 via service key / 401 anon,
+  screenshots at 390px (light+dark) and 1440px with sample data (temporary route, removed).
+  Not yet looked at with a real superadmin login.
+
+**Dashboard charts (2026-12-10, owner asked for graphs).** `20261210000200_superadmin_activity_daily.sql`
+(DEV only) — platform-wide totals per day. `dashboard/_components/usage-charts.tsx`: one metric
+switch (Bills / Tables / QR sessions / Items) drives a trend area chart (all restaurants; "Today"
+shows the last 7 days) and a top-8 horizontal bar ranking (click a bar → restaurant page). Sales
+excluded on purpose (mixed currencies). Checked by screenshot at 1440px and 390px, light + dark.
+
+**Restaurant page charts (2026-12-10, owner asked for graphs inside each restaurant).**
+`restaurants/[id]/_components/usage-analytics.tsx`: metric switch (Bills / Sales / Tables / QR /
+Items / Check-ins for hotels) → trend area chart (always ≥7 days; `getRestaurantUsage` now fetches
+the 7-day window for "Today" and filters totals to the period), "How guests came in" bars + QR
+meter, and average-by-weekday bars. Shared chart pieces in `superadmin/_components/chart-kit.tsx`
+(dashboard charts use them too). Screenshot-checked 1280px + 390px, light + dark.
+
+**Colour + desktop pass (2026-12-10, owner: "graph not visible / too dull", "desktop not optimised").**
+Per-metric colours as tokens `--metric-*` in globals.css (light + dark), mapped in
+`_components/metric-colors.ts` (plain module so server components can use it; chart-kit re-exports).
+StatTile takes `accent` (dot + soft tint). TrendChart switches to labelled bars when fewer than half
+the days have activity (a line through mostly-zero days was invisible). Session-mix bars use
+`--viz-1/2/3` (blue/orange/aqua) — violet/blue/magenta failed the colour-blind validator. Every
+ResponsiveContainer sits in a `relative` box + `absolute inset-0` layer so grid/flex cells can shrink.
+Dashboard: `dashboard-view.tsx` holds the body, `max-w-[1600px] mx-auto`, extra table columns only at xl.
+
+**Next: step 5** — `restaurant_usage_hourly` table + `lib/usage/counter.ts` (server-load tracking).
+
+---
+
+## Previous feature
+**Unit-wise order item cancellation (2026-08-17) — DONE; production migrated 2026-08-17 (see
+below).**
 
 A guest who ordered `Momo × 3` and wanted one taken off got all three cancelled, or none.
 

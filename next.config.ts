@@ -92,6 +92,12 @@ const nextConfig: NextConfig = {
   // dashboard quietly falls back to the slow poll.
   serverExternalPackages: ["pg"],
 
+  // Browsers probe /favicon.ico on their own even though the layout declares PNG
+  // icons; serve the 32px PNG there instead of a console 404.
+  async rewrites() {
+    return [{ source: "/favicon.ico", destination: "/icons/favicon-32.png" }];
+  },
+
   async headers() {
     return [
       {

@@ -161,7 +161,7 @@ export function AddStaffForm({ restaurantId, businessType, membershipEnabled }: 
           >
             System Access
           </p>
-          <div className="flex gap-4">
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
             <label
               className="flex items-center gap-2 cursor-pointer rounded-lg border px-3 py-2 flex-1 text-sm"
               style={{

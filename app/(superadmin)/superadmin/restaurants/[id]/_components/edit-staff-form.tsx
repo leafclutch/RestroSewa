@@ -123,7 +123,7 @@ export function EditStaffForm({
         <input type="hidden" name="permissions" value={JSON.stringify(role === "restaurant_employee" ? permissions : [])} />
         <input type="hidden" name="new_pin" value={newPin.length === PIN_LENGTH ? newPin : ""} />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <p className={labelCls} style={labelStyle}>Name</p>
             <Input name="display_name" defaultValue={staff.display_name} required />
@@ -137,7 +137,7 @@ export function EditStaffForm({
         {/* Role */}
         <div className="flex flex-col gap-1.5">
           <p className={labelCls} style={labelStyle}>System Access</p>
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
             {(["restaurant_employee", "restaurant_admin"] as const).map((r) => (
               <label
                 key={r}
