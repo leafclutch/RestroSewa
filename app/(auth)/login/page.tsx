@@ -7,6 +7,7 @@ import {
   getRestaurantStaff,
   lastRestaurantSlug,
   signOutStrandedSession,
+  forgetRememberedRestaurant,
 } from "@/app/actions/auth";
 import { getAuthUser, getCurrentStaff, isSuperAdmin } from "@/lib/auth/current-user";
 import { PoweredBy } from "@/components/branding/platform-logo";
@@ -53,7 +54,8 @@ export default async function LoginPage({
   // link again, which is the "rejoin the restaurant" complaint. An explicit `?slug=` still
   // wins, so a manager's link for a DIFFERENT restaurant behaves exactly as before.
   const explicitStaffMode = mode === "staff" && typeof slug === "string" && slug.length > 0;
-  const effectiveSlug = explicitStaffMode ? slug! : mode ? null : await lastRestaurantSlug();
+  const rememberedSlug = await lastRestaurantSlug();
+  const effectiveSlug = explicitStaffMode ? slug! : mode ? null : rememberedSlug;
 
   const staff = effectiveSlug ? await getRestaurantStaff(effectiveSlug) : null;
 
@@ -140,6 +142,15 @@ export default async function LoginPage({
           See plans &amp; pricing
         </Link>
       </p>
+      {/* Only when this device remembers a restaurant: drops it so the next restaurant can
+          be signed into without an incognito window. */}
+      {rememberedSlug && (
+        <form action={forgetRememberedRestaurant} className="mt-3 text-center">
+          <button type="submit" className="text-xs text-[#64748d] underline underline-offset-2 hover:text-[#0d1b33]">
+            Clear sign-in history on this device
+          </button>
+        </form>
+      )}
       <div className="flex justify-center mt-5">
         <PoweredBy height={16} />
       </div>

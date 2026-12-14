@@ -358,6 +358,18 @@ export async function logout(pushEndpoint?: string | null) {
 }
 
 /**
+ * "Clear sign-in history" on /login: forget the restaurant this device remembers, so the
+ * page opens on the plain owner form + restaurant search again — e.g. someone testing
+ * several restaurants from one browser, without an incognito window. Only the remembered
+ * restaurant is dropped; an active session (if any) is untouched.
+ */
+export async function forgetRememberedRestaurant() {
+  const store = await cookies();
+  store.delete(LAST_SLUG_COOKIE);
+  redirect("/login");
+}
+
+/**
  * Clear a session that resolves to nobody.
  *
  * `/login` reaches this state when there is a valid token but no super-admin row and no
