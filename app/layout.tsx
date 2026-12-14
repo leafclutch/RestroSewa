@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Manrope } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
 import { RegisterServiceWorker } from "@/components/pwa/register-sw";
 import { APPLE_SPLASH } from "@/lib/pwa/apple-splash";
@@ -94,13 +93,18 @@ export default async function RootLayout({
         */}
         <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
 
-        {/* Anti-theme-flash inline script. Through next/script with beforeInteractive, not a
-            raw <script>: React 19 warns about (and never runs) a <script> element it renders
-            on the client. beforeInteractive puts it in the server HTML ahead of hydration —
-            still before first paint, which is the whole point — and keeps it out of React. */}
-        <Script
+        {/* Anti-theme-flash script. A PLAIN inline <script>, parsed and run by the browser
+            before it paints anything below it — that is the whole point.
+            It was `next/script` with `beforeInteractive`, which in the App Router does NOT run
+            before paint: Next emits it as `self.__next_s.push(...)` and runs it only once its
+            own bundle has loaded. Measured frame by frame on the QR page: the menu painted
+            LIGHT, then flipped to dark — a white flash on every dark-mode phone.
+            This element sits in the server-rendered <head> of the root layout, so React only
+            ever hydrates it and never creates it on the client (the case React 19 warns
+            about). suppressHydrationWarning: the browser has already run it. */}
+        <script
           id="rs-theme-init"
-          strategy="beforeInteractive"
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
               (function() {

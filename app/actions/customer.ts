@@ -4,7 +4,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { afterResponse } from "@/lib/push/after";
 import { emitTableActivationRequest, emitNewOrder } from "@/lib/notify";
-import { notifyStaff } from "@/lib/push/send";
+import { notifyStaff, notifyGuestReport } from "@/lib/push/send";
+import { parseReportInput, REPORT_LIMITS } from "@/lib/guest-reports";
 import { resolveOrderItems } from "@/lib/order-items";
 
 export type CustomerOrderItem = {
@@ -648,4 +649,61 @@ export async function getCustomerOrderFeed(
   .filter((o) => o.items.length > 0);
 
   return { orders };
+}
+
+// ─── "Report a problem" ─────────────────────────────────────────────────────────
+// A guest at a table/room tells the manager something went wrong. Lands in
+// Admin → Reports (red count of new ones) and pushes the admins. Everything about
+// WHERE is resolved here from the ids — the phone never sends the "Table 5" label.
+export async function submitGuestReport(
+  restaurantId: string,
+  tableId: string | null,
+  roomId: string | null,
+  raw: { message: string; name?: string; phone?: string }
+): Promise<{ error?: string }> {
+  const parsed = parseReportInput(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  if (!tableId === !roomId) return { error: "Scan the QR on your table to send a report." };
+
+  const service = createServiceClient();
+  if (!(await restaurantIsLive(service, restaurantId))) return { error: PAUSED };
+
+  // The table/room must belong to THIS restaurant — a tampered id from another
+  // restaurant must not file a complaint there.
+  const { data: place } = await (service as any) // eslint-disable-line @typescript-eslint/no-explicit-any
+    .from(tableId ? "restaurant_tables" : "rooms")
+    .select("number")
+    .eq("id", tableId ?? roomId)
+    .eq("restaurant_id", restaurantId)
+    .maybeSingle();
+  if (!place) return { error: "Invalid table." };
+  const location = `${tableId ? "Table" : "Room"} ${place.number}`;
+
+  // Rate limit per table/room: a stuck button or a prankster can't flood the inbox.
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count } = await (service as any) // eslint-disable-line @typescript-eslint/no-explicit-any
+    .from("guest_reports")
+    .select("id", { count: "exact", head: true })
+    .eq(tableId ? "table_id" : "room_id", tableId ?? roomId)
+    .gte("created_at", since);
+  if ((count ?? 0) >= REPORT_LIMITS.perHour) {
+    return { error: "You've sent several reports already — staff have been told. Please speak to a staff member." };
+  }
+
+  const { error } = await (service as any) // eslint-disable-line @typescript-eslint/no-explicit-any
+    .from("guest_reports")
+    .insert({
+      restaurant_id: restaurantId,
+      table_id: tableId,
+      room_id: roomId,
+      location_label: location,
+      message: parsed.value.message,
+      name: parsed.value.name,
+      phone: parsed.value.phone,
+    });
+  if (error) return { error: "Could not send your report. Please try again." };
+
+  const message = parsed.value.message;
+  afterResponse(() => notifyGuestReport(restaurantId, { location, message }));
+  return {};
 }

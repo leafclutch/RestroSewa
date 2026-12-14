@@ -6,6 +6,23 @@ changes in `changelog.md`, and reset this file to the template below.
 ---
 
 ## Current Feature
+**Google review link + guest reports (2026-12-14) — BUILT, uncommitted; DB migrated DEV + prod.**
+Spec `docs/superpowers/specs/2026-12-14-guest-reports-design.md`, plan
+`docs/superpowers/plans/2026-12-14-guest-reports.md`.
+- Admin → Settings: "Google review link" card (`settings.google_review_url`, http/https only;
+  empty removes it). QR info card shows "Review us" (new tab) only when set.
+- QR info card "Report a problem" (only with a table/room QR): message required (≤1000), name and
+  phone optional. `submitGuestReport` resolves "Table N"/"Room N" server-side, refuses paused
+  restaurants and foreign tables, max 3 per table/room per hour.
+- Table `guest_reports` — migration `20261214000000_guest_reports.sql` applied to DEV and
+  **prod (2026-12-15, owner's go-ahead)**: 133/133, RLS on, trigger + 4 indexes, anon 401.
+- Admin → Reports (`/admin/reports`, admins only): New/Resolved tabs, date+time, location, name,
+  tel link, Mark resolved / Reopen (records who and when). Red sidebar count of new reports (+ phone
+  menu dot), realtime topic `reports`, admin push "New guest report" (mutable as "Guest reports").
+- Verified: tsc, 243/243 tests, build; QR flow end-to-end on a prod build (light+dark), resolve +
+  embed via DEV REST. **Not yet clicked by a signed-in admin**: Settings card and Reports page.
+
+### Earlier in this file: superadmin usage analytics (DONE, shipped)
 **Superadmin usage analytics (started 2026-12-10).** Plan + decisions:
 `memory-bank/plan-superadmin-usage-analytics.md` — follow its build order.
 
@@ -73,7 +90,17 @@ Code pushed in `dd27294` + `f5716ff`.
 localhost:3000 served stale `/_next/static` chunks in dev (charts missing, hydration mismatch).
 `register-sw.tsx` now evicts it in dev; one Ctrl+Shift+R needed the first time.
 
-**Next: step 5** — `restaurant_usage_hourly` table + `lib/usage/counter.ts` (server-load tracking).
+**✅ FEATURE CLOSED 2026-12-14 — owner: "this update was enough to monitor".** Steps 5–7
+(`restaurant_usage_hourly`, request counter, Requests / Server share columns) are DROPPED, not
+pending. Do not start them unless the owner asks again; the design stays in the plan file.
+
+**Also shipped same day (`87dbab3`): a paused restaurant (`is_active = false`) is fully down.**
+`getStaffRow` now returns null when the restaurant is paused, which locks out every signed-in
+staff/admin device on its next request (pages, actions, /api/realtime, /api/floor, /api/push).
+PIN + email sign-in refuse with a "paused" message; guest QR writes (order, PIN, call waiter)
+refuse and `checkSessionActive` reports ended; daily-summary cron skips paused restaurants.
+Trigger: D Grand Butwal was disabled but billing ~10/day from a till signed in since October.
+Note the subscription-expiry cron sets the same flag, so expiry now means fully offline.
 
 ---
 

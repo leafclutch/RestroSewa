@@ -19,6 +19,7 @@ import {
   Receipt,
   Wallet,
   IdCard,
+  MessageSquareWarning,
   Settings,
   LogOut,
   Menu,
@@ -52,6 +53,7 @@ const NAV: NavItem[] = [
   { label: "Menu",         href: "/admin/menu",           icon: BookOpen,        exact: false },
   { label: "Tables",       href: "/admin/tables",         icon: LayoutGrid,      exact: false },
   { label: "Membership",   href: "/admin/membership",     icon: IdCard,          exact: false },
+  { label: "Reports",      href: "/admin/reports",        icon: MessageSquareWarning, exact: false },
   { label: "Rooms",        href: "/admin/rooms",          icon: DoorOpen,        exact: false },
   { label: "Workstations", href: "/admin/workstations",   icon: Zap,             exact: false },
   { label: "Staff",        href: "/admin/staff",          icon: Users,           exact: false },
@@ -178,6 +180,8 @@ function NavLinks({
   showMembership,
   showSettings,
   membershipPending = 0,
+  showReports = false,
+  reportsNew = 0,
   rail = false,
   onNavigate,
 }: {
@@ -192,6 +196,8 @@ function NavLinks({
   showMembership: boolean;
   showSettings: boolean;
   membershipPending?: number;
+  showReports?: boolean;
+  reportsNew?: number;
   rail?: boolean;
   onNavigate?: () => void;
 }) {
@@ -199,7 +205,10 @@ function NavLinks({
   // Rooms only exist for a hotel / restaurant+hotel client — drop the link entirely
   // for a restaurant-only client (the page also redirects).
   const nav = NAV.filter(
-    (i) => (showRooms || i.href !== "/admin/rooms") && (showMembership || i.href !== "/admin/membership"),
+    (i) =>
+      (showRooms || i.href !== "/admin/rooms") &&
+      (showMembership || i.href !== "/admin/membership") &&
+      (showReports || i.href !== "/admin/reports"),
   );
   const baseItems = showSettings ? [...nav, SETTINGS_ITEM] : nav;
   return (
@@ -211,7 +220,7 @@ function NavLinks({
           pathname={pathname}
           rail={rail}
           onNavigate={onNavigate}
-          badge={item.href === "/admin/membership" ? membershipPending : 0}
+          badge={item.href === "/admin/membership" ? membershipPending : item.href === "/admin/reports" ? reportsNew : 0}
         />
       ))}
 
@@ -256,6 +265,8 @@ export function AdminSidebar({
   showMembership = false,
   showSettings = false,
   membershipPending = 0,
+  showReports = false,
+  reportsNew = 0,
 }: {
   restaurantName: string;
   restaurantLogo?: string | null;
@@ -270,6 +281,10 @@ export function AdminSidebar({
   showSettings?: boolean;
   /** Pending membership requests — a red count on the Membership link. */
   membershipPending?: number;
+  /** Admin-only Reports link (guest problem reports from the QR menu). */
+  showReports?: boolean;
+  /** Unresolved guest reports — a red count on the Reports link. */
+  reportsNew?: number;
 }) {
   const pathname = usePathname();
   const [logoutPending, startLogout] = useTransition();
@@ -331,7 +346,7 @@ export function AdminSidebar({
         {/* The nav itself scrolls if it ever outgrows the viewport, so Sign out
             can never be pushed off-screen. */}
         <nav className="flex-1 min-h-0 overflow-y-auto px-2 lg:px-3 py-4 flex flex-col gap-0.5">
-          <NavLinks pathname={pathname} showStock={showStock} showPurchases={showPurchases} showVendors={showVendors} showItemSales={showItemSales} showExpenses={showExpenses} showFinance={showFinance} showRooms={showRooms} showMembership={showMembership} showSettings={showSettings} membershipPending={membershipPending} rail />
+          <NavLinks pathname={pathname} showStock={showStock} showPurchases={showPurchases} showVendors={showVendors} showItemSales={showItemSales} showExpenses={showExpenses} showFinance={showFinance} showRooms={showRooms} showMembership={showMembership} showSettings={showSettings} membershipPending={membershipPending} showReports={showReports} reportsNew={reportsNew} rail />
         </nav>
 
         <div
@@ -386,8 +401,8 @@ export function AdminSidebar({
         >
           <span className="relative inline-flex">
             <Menu size={20} strokeWidth={1.5} />
-            {/* The drawer hides the Membership link on a phone, so flag waiting requests here. */}
-            {showMembership && membershipPending > 0 && (
+            {/* The drawer hides the Membership/Reports links on a phone, so flag anything waiting here. */}
+            {((showMembership && membershipPending > 0) || (showReports && reportsNew > 0)) && (
               <span
                 aria-hidden
                 className="absolute -top-1 -right-1 rounded-full"
@@ -454,6 +469,8 @@ export function AdminSidebar({
                 showMembership={showMembership}
                 showSettings={showSettings}
                 membershipPending={membershipPending}
+                showReports={showReports}
+                reportsNew={reportsNew}
                 onNavigate={() => setMobileOpen(false)}
               />
             </nav>
