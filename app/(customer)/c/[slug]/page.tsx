@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   getMenuCategories,
@@ -10,6 +11,7 @@ import { getCustomerNotifState, getCustomerActivationState } from "@/app/actions
 import type { ActivationStatus } from "@/app/actions/customer";
 import { CustomerMenu } from "./_components/customer-menu";
 import { QrSplash } from "./_components/qr-splash";
+import { splashCookieName } from "./_components/splash-cookie";
 import { getMenuImages } from "@/app/actions/menu-images";
 import { CurrencyProvider } from "@/components/currency-provider";
 import { normalizeCurrency } from "@/lib/currency";
@@ -168,10 +170,14 @@ export default async function CustomerMenuPage({
   return (
     <CurrencyProvider code={normalizeCurrency(restaurant.settings?.currency)}>
       {/* The HRestroSewa moment. Overlays the menu while it renders underneath, so
-          the guest waits once, not twice. */}
-      <QrSplash slug={slug} />
+          the guest waits once, not twice. Decided HERE, on the server, so it is in the
+          HTML and is the first paint — deciding it in the browser after hydration meant
+          the menu painted first and the splash flickered in over it. Skipped while the
+          cookie QrSplash sets after playing is alive (once per visit). */}
+      {(await cookies()).get(splashCookieName(slug))?.value !== "1" && <QrSplash slug={slug} />}
 
       <CustomerMenu
+        googleReviewUrl={typeof restaurant.settings?.google_review_url === "string" ? restaurant.settings.google_review_url : null}
         restaurantId={restaurant.id}
         restaurantName={restaurant.name}
         restaurantLogo={restaurant.logo_url ?? null}

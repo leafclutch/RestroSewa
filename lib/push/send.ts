@@ -349,6 +349,44 @@ export async function notifyStaff(
 }
 
 /**
+ * A guest sent "Report a problem" from the QR menu. Admins only — Reports is an admin
+ * page — landing on Admin → Reports. Muting "Guest reports" silences it.
+ *
+ * Never throws — the report is already saved and shows in the list regardless.
+ */
+export async function notifyGuestReport(
+  restaurantId: string,
+  report: { location: string; message: string }
+): Promise<void> {
+  try {
+    const service = createServiceClient();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: admins } = await (service as any)
+      .from("restaurant_users")
+      .select("id")
+      .eq("restaurant_id", restaurantId)
+      .eq("role", "restaurant_admin")
+      .eq("is_active", true)
+      .is("deleted_at", null);
+
+    const wanted = await dropMuted(((admins ?? []) as { id: string }[]).map((a) => a.id), "reports");
+    if (wanted.length === 0) return;
+
+    const text = report.message.length > 80 ? `${report.message.slice(0, 79)}…` : report.message;
+    const { sent } = await sendToUsers(wanted, {
+      title: "New guest report",
+      body: `${report.location}: ${text}`,
+      // One tray entry per restaurant: a burst replaces rather than stacks.
+      tag: `guest-report-${restaurantId}`,
+      url: "/admin/reports",
+    });
+    if (sent === 0) console.log(`[push] guest_report: no subscribed device among ${wanted.length} admin(s)`);
+  } catch (err) {
+    console.error("[push] notifyGuestReport failed:", err);
+  }
+}
+
+/**
  * A customer's membership application is waiting for approval (Manual accept mode).
  *
  * Goes to whoever can ACT on it: the restaurant admin, and staff holding Manage

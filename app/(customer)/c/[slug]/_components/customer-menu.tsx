@@ -23,8 +23,9 @@ import {
   getCustomerActivationState,
   getCustomerOrderFeed,
   getCustomerNotifState,
-
+  submitGuestReport,
 } from "@/app/actions/customer";
+import { REPORT_LIMITS } from "@/lib/guest-reports";
 import type {
   CustomerCartItem,
   CustomerNotifState,
@@ -73,6 +74,8 @@ import {
   Leaf,
   Flame,
   Loader2,
+  Star,
+  Flag,
   ChevronRight,
   MapPin,
   Hourglass,
@@ -835,6 +838,8 @@ function InfoSheet({
   onRequestBill,
   billState,
   callState,
+  reviewUrl,
+  onReport,
 }: {
   open: boolean;
   onClose: () => void;
@@ -849,6 +854,10 @@ function InfoSheet({
   onRequestBill: () => void;
   billState: NotificationStatus;
   callState: NotificationStatus;
+  /** The admin's Google review link; null hides "Review us". */
+  reviewUrl: string | null;
+  /** Opens the report form; null (no table/room scanned) hides "Report a problem". */
+  onReport: (() => void) | null;
 }) {
   return (
     <Sheet open={open} onClose={onClose} maxWidth={440} label="Restaurant info">
@@ -891,6 +900,39 @@ function InfoSheet({
             </span>
             <ChevronRight size={16} style={{ color: "var(--color-ink-mute)" }} />
           </button>
+
+          {reviewUrl && (
+            <a
+              href={reviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-3 px-4 py-3.5 rounded-2xl text-sm font-medium rs-press"
+              style={{ background: "var(--color-canvas-soft)", color: "var(--color-ink)" }}
+            >
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: "color-mix(in srgb, #f59e0b 16%, transparent)", color: "#d97706" }}><Star size={18} /></span>
+              <span className="flex-1 text-left">
+                Review us
+                <span className="block text-xs font-normal" style={{ color: "var(--color-ink-mute)" }}>Tell others about your visit on Google</span>
+              </span>
+              <ChevronRight size={16} style={{ color: "var(--color-ink-mute)" }} />
+            </a>
+          )}
+
+          {onReport && (
+            <button
+              type="button"
+              onClick={onReport}
+              className="flex items-center gap-3 px-4 py-3.5 rounded-2xl text-sm font-medium rs-press"
+              style={{ background: "var(--color-canvas-soft)", color: "var(--color-ink)" }}
+            >
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: "var(--c-danger-bg)", color: "var(--c-danger)" }}><Flag size={18} /></span>
+              <span className="flex-1 text-left">
+                Report a problem
+                <span className="block text-xs font-normal" style={{ color: "var(--color-ink-mute)" }}>Goes straight to the manager</span>
+              </span>
+              <ChevronRight size={16} style={{ color: "var(--color-ink-mute)" }} />
+            </button>
+          )}
         </div>
       </div>
     </Sheet>
@@ -904,6 +946,128 @@ function InfoTile({ Icon, label, value }: { Icon: React.ComponentType<{ size?: n
       <p className="text-xs" style={{ color: "var(--color-ink-mute)" }}>{label}</p>
       <p className="text-sm font-medium" style={{ color: "var(--color-ink)" }}>{value}</p>
     </div>
+  );
+}
+
+// ─── Report a problem ────────────────────────────────────────────────────────────
+
+function ReportSheet({
+  open,
+  onClose,
+  restaurantId,
+  tableId,
+  roomId,
+  locationLabel,
+}: {
+  open: boolean;
+  onClose: () => void;
+  restaurantId: string;
+  tableId: string | null;
+  roomId: string | null;
+  locationLabel: string | null;
+}) {
+  const [message, setMessage] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  // A fresh form every time it opens: a second report must not resend the first.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setMessage("");
+      setName("");
+      setPhone("");
+      setError(null);
+      setSent(false);
+    }
+  }
+
+  async function send() {
+    // `sending` also blocks a double tap from filing the report twice.
+    if (sending || !message.trim()) return;
+    setSending(true);
+    setError(null);
+    const res = await submitGuestReport(restaurantId, tableId, roomId, { message, name, phone });
+    setSending(false);
+    if (res.error) setError(res.error);
+    else setSent(true);
+  }
+
+  const field = {
+    borderColor: "var(--color-hairline-input, var(--color-hairline))",
+    background: "var(--color-canvas)",
+    color: "var(--color-ink)",
+  } as const;
+
+  return (
+    <Sheet open={open} onClose={sending ? () => {} : onClose} maxWidth={440} label="Report a problem">
+      <SheetHeader title="Report a problem" subtitle={locationLabel ?? undefined} onClose={onClose} />
+      {sent ? (
+        <div className="px-5 py-8 flex flex-col items-center text-center gap-3">
+          <span className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: "var(--c-ok-bg)", color: "var(--c-ok)" }}>
+            <CheckCircle2 size={24} />
+          </span>
+          <p className="text-base font-medium" style={{ color: "var(--color-ink)" }}>Thanks — the manager has been notified.</p>
+          <button type="button" onClick={onClose} className="mt-2 px-5 py-2.5 rounded-full text-sm font-medium rs-press" style={{ background: "var(--color-canvas-soft)", color: "var(--color-ink)" }}>
+            Close
+          </button>
+        </div>
+      ) : (
+        <form
+          className="flex-1 min-h-0 px-5 py-5 flex flex-col gap-3 overflow-y-auto rs-noscroll"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>What went wrong?</span>
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              maxLength={REPORT_LIMITS.message}
+              rows={4}
+              required
+              placeholder="Tell us what happened"
+              className="rounded-xl border px-3 py-2.5 text-sm resize-none"
+              style={field}
+            />
+            <span className="text-[11px] self-end tabular-nums" style={{ color: "var(--color-ink-mute)" }}>
+              {message.length}/{REPORT_LIMITS.message}
+            </span>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>Your name (optional)</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={REPORT_LIMITS.name} autoComplete="name" className="h-10 rounded-xl border px-3 text-sm" style={field} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>Phone (optional)</span>
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={REPORT_LIMITS.phone} type="tel" inputMode="tel" autoComplete="tel" className="h-10 rounded-xl border px-3 text-sm" style={field} />
+          </label>
+
+          {error && (
+            <p className="text-sm flex items-start gap-2" style={{ color: "var(--c-danger)" }}>
+              <TriangleAlert size={15} className="mt-0.5 shrink-0" /> {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={sending || !message.trim()}
+            // Same fill as "Place order": the gradient's deep end keeps white text readable
+            // on the bright dark-mode cyan.
+            className="mt-1 h-11 rounded-2xl text-sm font-semibold text-white flex items-center justify-center gap-2 rs-press disabled:opacity-50"
+            style={{ background: "linear-gradient(135deg,var(--color-primary),var(--color-primary-deep))" }}
+          >
+            {sending ? <><Loader2 size={16} className="animate-spin" /> Sending…</> : "Send report"}
+          </button>
+        </form>
+      )}
+    </Sheet>
   );
 }
 
@@ -1424,7 +1588,10 @@ export function CustomerMenu({
   menuImages,
   initialNotifState,
   initialActivationStatus,
+  googleReviewUrl = null,
 }: {
+  /** Admin's Google review link (Settings); null hides "Review us". */
+  googleReviewUrl?: string | null;
   restaurantId: string;
   restaurantName: string;
   restaurantLogo?: string | null;
@@ -1510,6 +1677,7 @@ export function CustomerMenu({
   const [showOrders, setShowOrders] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [showReport, setShowReport] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -2398,6 +2566,17 @@ export function CustomerMenu({
         onRequestBill={() => { setShowInfo(false); openBill(); }}
         billState={serviceNotif.request_bill}
         callState={serviceNotif.call_waiter}
+        reviewUrl={googleReviewUrl}
+        onReport={contextId ? () => { setShowInfo(false); setShowReport(true); } : null}
+      />
+
+      <ReportSheet
+        open={showReport}
+        onClose={() => setShowReport(false)}
+        restaurantId={restaurantId}
+        tableId={tableId}
+        roomId={roomId}
+        locationLabel={locationLabel}
       />
 
       {callDialog !== null && (

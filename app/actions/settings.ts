@@ -23,6 +23,7 @@ import {
 import { sendDailySummary } from "@/lib/reports/daily-summary-send";
 import { historyPeriodDateBounds, type HistoryPeriod } from "@/lib/history-period";
 import { normalizeCurrency } from "@/lib/currency";
+import { normalizeReviewUrl } from "@/lib/guest-reports";
 
 export type ActionResult = { error: string } | { ok: true } | null;
 
@@ -452,6 +453,56 @@ export async function updateCurrencySetting(
   // Every money figure on every surface (admin, staff, customer menu) changes, so drop
   // the whole route cache rather than chase a list of paths that would go stale.
   revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+// ─── Google review link ───────────────────────────────────────────────────────
+// Where the QR menu's "Review us" button sends a guest. Lives in the settings jsonb
+// (`google_review_url`); null/absent hides the button.
+
+export async function getReviewLinkSetting(): Promise<string | null> {
+  const { restaurantUser } = await requireRestaurantAdmin();
+  const service = createServiceClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data } = await (service as any)
+    .from("restaurants")
+    .select("settings")
+    .eq("id", restaurantUser.restaurant_id)
+    .maybeSingle();
+  const v = data?.settings?.google_review_url;
+  return typeof v === "string" && v ? v : null;
+}
+
+export async function updateReviewLinkSetting(
+  _prev: ActionResult,
+  formData: FormData
+): Promise<ActionResult> {
+  const { restaurantUser } = await requireRestaurantAdmin();
+  const parsed = normalizeReviewUrl(formData.get("review_url"));
+  if (!parsed.ok) return { error: parsed.error };
+
+  const service = createServiceClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: rest } = await (service as any)
+    .from("restaurants")
+    .select("settings")
+    .eq("id", restaurantUser.restaurant_id)
+    .maybeSingle();
+
+  // Merge, never replace: the jsonb also holds currency, business day, reports…
+  const settings: Record<string, unknown> = { ...(rest?.settings ?? {}) };
+  if (parsed.value) settings.google_review_url = parsed.value;
+  else delete settings.google_review_url;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (service as any)
+    .from("restaurants")
+    .update({ settings })
+    .eq("id", restaurantUser.restaurant_id);
+  if (error) return { error: error.message };
+
+  revalidateRestaurantInfo(restaurantUser.restaurant_id);
+  revalidatePath("/admin/settings");
   return { ok: true };
 }
 

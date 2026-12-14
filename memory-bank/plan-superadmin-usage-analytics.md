@@ -1,9 +1,8 @@
 # Plan — Superadmin usage analytics (per-restaurant activity + server load)
 
-**Status:** agreed in brainstorming 2026-12-09, NOT started. Scheduled to start 2026-12-10.
-When work begins, move the in-flight state into `current-task.md` (its current contents are the
-old August unit-wise-cancellation task — check whether its "production migrations pending" note is
-still true before overwriting it; archive to `completed.md` if done).
+**Status:** steps 1–4 DONE and live in production (2026-12-14). Steps 5–9 (server-load
+tracking: Part 2 below and the Requests/Server share columns) DROPPED by the owner 2026-12-14 —
+"this update was enough to monitor". Kept here only as a design record if it is ever wanted.
 
 ## Why (owner's words, paraphrased)
 See **which restaurants actively use the system**, **which have more footfall**, and **which load

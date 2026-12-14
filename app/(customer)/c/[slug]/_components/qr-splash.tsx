@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PlatformLogo, PlatformWordmark, PoweredBy } from "@/components/branding/platform-logo";
+import { SPLASH_COOKIE_MAX_AGE, splashCookieName } from "./splash-cookie";
 
 const HOLD_MS = 1200; // the branded beat
 const FADE_MS = 400; // …then it dissolves into the menu
@@ -14,36 +15,21 @@ const FADE_MS = 400; // …then it dissolves into the menu
  * page was going to take anyway rather than adding a gate in front of it — a
  * redirect would have made the guest wait for a second navigation.
  *
- * Shown once per tab (sessionStorage): a guest who orders, browses back to the
- * menu and orders again should not sit through it every time.
+ * Whether to show it is decided on the SERVER (page.tsx reads the cookie set
+ * below), so when it is shown it is in the HTML and is the very first paint. It
+ * used to start hidden and decide in the browser after hydration, which painted
+ * the menu first and flickered the splash in over it. Shown once per visit: the
+ * cookie lives SPLASH_COOKIE_MAX_AGE, so ordering again doesn't replay it.
  */
 export function QrSplash({ slug }: { slug: string }) {
-  // Start hidden. The very first paint must not flash the splash for a guest who
-  // has already seen it — `null` means "haven't checked yet".
-  const [show, setShow] = useState<boolean | null>(null);
+  const [show, setShow] = useState(true);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    const key = `rs-splash:${slug}`;
-
-    let seen = false;
-    try {
-      seen = sessionStorage.getItem(key) === "1";
-    } catch {
-      // Private mode / storage disabled — show it, never crash the menu over it.
-    }
-
-    if (seen) {
-      setShow(false);
-      return;
-    }
-
-    setShow(true);
-    try {
-      sessionStorage.setItem(key, "1");
-    } catch {
-      /* not fatal */
-    }
+    // Path-scoped to this restaurant's QR pages, so it rides on nothing else.
+    document.cookie =
+      `${splashCookieName(slug)}=1; path=/c/${encodeURIComponent(slug)}; ` +
+      `max-age=${SPLASH_COOKIE_MAX_AGE}; samesite=lax`;
 
     const fade = setTimeout(() => setLeaving(true), HOLD_MS);
     const done = setTimeout(() => setShow(false), HOLD_MS + FADE_MS);

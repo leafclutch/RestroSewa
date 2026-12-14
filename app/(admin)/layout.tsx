@@ -70,6 +70,21 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     else membershipPending = count ?? 0;
   }
 
+  // New guest reports ("Report a problem" on the QR menu) → the red count on Reports.
+  // Admin-only, same shape as the membership count: a hint, never worth breaking over.
+  const isAdmin = restaurantUser.role === "restaurant_admin";
+  let reportsNew = 0;
+  if (isAdmin) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { count, error: reportsErr } = await (service as any)
+      .from("guest_reports")
+      .select("id", { count: "exact", head: true })
+      .eq("restaurant_id", restaurantUser.restaurant_id)
+      .eq("status", "new");
+    if (reportsErr) console.error("[admin layout] new guest report count failed:", reportsErr.message);
+    else reportsNew = count ?? 0;
+  }
+
   return (
     // Read fresh on every request (not the 60s-cached config), so a currency change in
     // Settings shows on the very next navigation.
@@ -92,6 +107,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         showRooms={showRooms}
         showMembership={showMembership}
         membershipPending={membershipPending}
+        showReports={isAdmin}
+        reportsNew={reportsNew}
         // Settings (billing) is owner-only; the page redirects non-admins anyway.
         showSettings={restaurantUser.role === "restaurant_admin"}
       />
@@ -109,6 +126,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <RealtimeRefresh topics={["settings"]} />
       {/* A request made at the till updates the sidebar count without a reload. */}
       {showMembership && <RealtimeRefresh topics={["membership"]} />}
+      {/* A guest's report updates the Reports count without a reload. */}
+      {isAdmin && <RealtimeRefresh topics={["reports"]} />}
 
       {/* The admin surface writes too — menu prices, stock, payroll — so it gets the
           same refusal-to-write-offline as the floor. */}

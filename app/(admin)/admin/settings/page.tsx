@@ -3,6 +3,7 @@ import {
   getBillingSettings,
   getBusinessDaySettings,
   getCurrencySetting,
+  getReviewLinkSetting,
   getDailySummarySettings,
   getReportHistory,
   getWorkstationNumbering,
@@ -16,17 +17,19 @@ import { SecurityActivityClient } from "./_components/security-activity-client";
 import { BusinessDayClient } from "./_components/business-day-client";
 import { DailySummaryClient } from "./_components/daily-summary-client";
 import { CurrencyClient } from "./_components/currency-client";
+import { ReviewLinkClient } from "./_components/review-link-client";
 import { RealtimeRefresh } from "@/components/realtime-refresh";
 
 export default async function SettingsPage() {
   // Billing settings are the owner's call — staff (even with permissions) don't set them.
   await requireRestaurantAdmin();
-  const [settings, workstations, businessDay, currency, dailySummary, reportHistory, securityPin, securityLog] =
+  const [settings, workstations, businessDay, currency, reviewUrl, dailySummary, reportHistory, securityPin, securityLog] =
     await Promise.all([
       getBillingSettings(),
       getWorkstationNumbering(),
       getBusinessDaySettings(),
       getCurrencySetting(),
+      getReviewLinkSetting(),
       getDailySummarySettings(),
       getReportHistory(),
       getSecurityPinStatus(),
@@ -53,6 +56,7 @@ export default async function SettingsPage() {
         {/* First: it decides what every date on every other screen means. */}
         <BusinessDayClient state={businessDay} />
         <CurrencyClient currency={currency} />
+        <ReviewLinkClient url={reviewUrl} />
         <SettingsClient settings={settings} />
         <DiscountPinClient pinSet={settings.discountPinSet} />
         <SecurityPinClient pinSet={securityPin.securityPinSet} />
