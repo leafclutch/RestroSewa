@@ -92,7 +92,7 @@ export const getStaffRow = cache(async (authUserId: string): Promise<StaffRow | 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
       .from("restaurant_users")
-      .select("id, restaurant_id, role, display_name, permissions, restaurants ( settings )")
+      .select("id, restaurant_id, role, display_name, permissions, restaurants ( settings, is_active )")
       .eq("auth_user_id", authUserId)
       .eq("is_active", true)
       .is("deleted_at", null)
@@ -119,6 +119,15 @@ export const getStaffRow = cache(async (authUserId: string): Promise<StaffRow | 
   // PostgREST returns a to-one embed as an object, but tolerate an array so a
   // relationship-shape change can't take down every authenticated request.
   const rest = Array.isArray(raw.restaurants) ? raw.restaurants[0] : raw.restaurants;
+
+  // A PAUSED restaurant (is_active = false — set by the superadmin switch or the
+  // subscription-expiry cron) is down for EVERY signed-in device, not just new logins.
+  // This used to check only the staff row, so a till signed in before the pause kept
+  // opening tables and billing for weeks. Every staff/admin page, server action,
+  // /api/realtime, /api/floor and /api/push/action resolves the caller here, so
+  // answering "not staff" takes the whole restaurant down on the next request.
+  // Strict `=== false`: a missing embed must not lock a working restaurant out.
+  if (rest?.is_active === false) return null;
 
   return {
     id: raw.id,
