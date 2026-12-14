@@ -32,6 +32,30 @@ export function RegisterServiceWorker() {
         "[pwa] service worker not registered: this is a development build. " +
           "Push and offline need `npm run build && npm start`."
       );
+      // Not registering is not enough. A worker installed by an earlier
+      // `npm start` on this same origin stays installed and keeps answering
+      // /_next/static/* cache-first — and dev chunk URLs are NOT content-hashed
+      // (Turbopack reuses names like `[root-of-the-server]__x._.css`), so it serves
+      // old JS/CSS for new code indefinitely. Seen for real: superadmin charts drawn
+      // from pre-change chunks, with the new colour tokens missing. Evict it.
+      void (async () => {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          if (regs.length === 0) return;
+          await Promise.all(regs.map((r) => r.unregister()));
+          const keys = await caches.keys();
+          await Promise.all(
+            keys
+              .filter((k) => k.startsWith("hrestrosewa-") || k.startsWith("restrosewa-"))
+              .map((k) => caches.delete(k))
+          );
+          console.warn(
+            "[pwa] removed a leftover production service worker and its cache from this dev origin — reload to get fresh assets."
+          );
+        } catch (err) {
+          console.error("[pwa] could not remove a leftover service worker", err);
+        }
+      })();
       return;
     }
 
