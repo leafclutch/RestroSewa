@@ -20,6 +20,7 @@ import { cookies } from "next/headers";
  * Safari's tracking prevention, which is the class of bug this whole change is unpicking.
  * It is not a credential and grants nothing on its own — a PIN is still required.
  */
+const RESTAURANT_PAUSED = "This restaurant is paused. Please contact HRestroSewa support.";
 const LAST_SLUG_COOKIE = "rs_last_slug";
 const LAST_SLUG_MAX_AGE = 400 * 24 * 60 * 60; // the browser cap; effectively "remember it"
 
@@ -103,7 +104,7 @@ export async function loginWithEmail(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: ru } = await (service as any)
     .from("restaurant_users")
-    .select("role")
+    .select("role, restaurants ( is_active )")
     .eq("auth_user_id", user.id)
     .eq("is_active", true)
     .maybeSingle();
@@ -111,6 +112,13 @@ export async function loginWithEmail(
   if (!ru) {
     await signOutThisDevice(supabase);
     return { error: "No account found. Please contact your administrator." };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ruRest = Array.isArray((ru as any).restaurants) ? (ru as any).restaurants[0] : (ru as any).restaurants;
+  if (ruRest?.is_active === false) {
+    await signOutThisDevice(supabase);
+    return { error: RESTAURANT_PAUSED };
   }
 
   revalidatePath("/", "layout");
@@ -177,6 +185,19 @@ export async function loginWithPin(
   }
 
   const service = createServiceClient();
+
+  // A paused restaurant refuses sign-in outright, before any PIN is tried, so a paused
+  // till can't even spend lockout attempts. (`getStaffRow` would bounce them anyway;
+  // this says why instead of a sign-in that silently goes nowhere.)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: target } = await (service as any)
+    .from("restaurant_users")
+    .select("restaurants ( is_active )")
+    .eq("id", restaurantUserId)
+    .maybeSingle();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const targetRest = Array.isArray((target as any)?.restaurants) ? (target as any).restaurants[0] : (target as any)?.restaurants;
+  if (targetRest?.is_active === false) return { error: RESTAURANT_PAUSED };
 
   // Checked BEFORE ever calling Supabase Auth — a lockout must refuse even the
   // right PIN, not just a wrong one, or it isn't really a lockout.

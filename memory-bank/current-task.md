@@ -64,6 +64,15 @@ the days have activity (a line through mostly-zero days was invisible). Session-
 ResponsiveContainer sits in a `relative` box + `absolute inset-0` layer so grid/flex cells can shrink.
 Dashboard: `dashboard-view.tsx` holds the body, `max-w-[1600px] mx-auto`, extra table columns only at xl.
 
+**✅ PRODUCTION MIGRATED 2026-12-14** — `20261210000000`/`000100`/`000200` applied 3/3, prod 132/132.
+All 5 function bodies byte-identical to DEV (md5), one overload each; trigger + 4 indexes present;
+backfill tagged 5,056 orders `via_qr`; RPCs 200 with service key / 401 anon; money snapshot
+(closing cash/online, sales, credit, advances held — all restaurants) identical before/after.
+Code pushed in `dd27294` + `f5716ff`.
+⚠️ Dev gotcha found same day: a service worker left over from an earlier `npm start` on
+localhost:3000 served stale `/_next/static` chunks in dev (charts missing, hydration mismatch).
+`register-sw.tsx` now evicts it in dev; one Ctrl+Shift+R needed the first time.
+
 **Next: step 5** — `restaurant_usage_hourly` table + `lib/usage/counter.ts` (server-load tracking).
 
 ---

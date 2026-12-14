@@ -46,7 +46,9 @@ export async function POST(req: Request) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: restaurants } = await (service as any)
     .from("restaurants")
-    .select("id, settings");
+    .select("id, settings")
+    // A paused restaurant is down everywhere — no daily report either.
+    .eq("is_active", true);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rows = (restaurants ?? []) as any[];

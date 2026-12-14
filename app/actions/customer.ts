@@ -40,6 +40,18 @@ export type CustomerCartItem = {
   quantity: number;
 };
 
+// A paused restaurant (is_active = false) is down for guests too. The QR page already
+// 404s, but a page opened BEFORE the pause can still call these actions directly, so
+// every guest write checks it. Not exported: a "use server" module may only export actions.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function restaurantIsLive(service: any, restaurantId: string | null | undefined): Promise<boolean> {
+  if (!restaurantId) return false;
+  const { data } = await service.from("restaurants").select("is_active").eq("id", restaurantId).maybeSingle();
+  return data?.is_active === true;
+}
+
+const PAUSED = "This restaurant is not taking orders right now.";
+
 export async function verifyCustomerPin(
   sessionId: string | null,
   pin: string,
@@ -53,12 +65,15 @@ export async function verifyCustomerPin(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: session } = await (service as any)
       .from("sessions")
-      .select("id, customer_pin")
+      .select("id, customer_pin, restaurant_id")
       .eq("id", sessionId)
       .eq("status", "active")
       .maybeSingle();
 
     if (session) {
+      if (!(await restaurantIsLive(service, session.restaurant_id))) {
+        return { success: false, resolvedSessionId: null };
+      }
       const success = session.customer_pin === pin;
       return { success, resolvedSessionId: success ? (session.id as string) : null };
     }
@@ -70,7 +85,7 @@ export async function verifyCustomerPin(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let q = (service as any)
     .from("sessions")
-    .select("id, customer_pin")
+    .select("id, customer_pin, restaurant_id")
     .eq("status", "active")
     .not("customer_pin", "is", null);
 
@@ -79,6 +94,9 @@ export async function verifyCustomerPin(
 
   const { data: fresh } = await q.maybeSingle();
   if (!fresh) return { success: false, resolvedSessionId: null };
+  if (!(await restaurantIsLive(service, fresh.restaurant_id))) {
+    return { success: false, resolvedSessionId: null };
+  }
 
   const success = fresh.customer_pin === pin;
   return { success, resolvedSessionId: success ? (fresh.id as string) : null };
@@ -409,11 +427,13 @@ export async function checkSessionActive(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: session } = await (service as any)
     .from("sessions")
-    .select("status, restaurant_tables ( number ), rooms ( number )")
+    .select("status, restaurant_tables ( number ), rooms ( number ), restaurants ( is_active )")
     .eq("id", sessionId)
     .maybeSingle();
+  // A paused restaurant's sessions read as ended, so an open guest page drops them.
+  const rest = Array.isArray(session?.restaurants) ? session.restaurants[0] : session?.restaurants;
   return {
-    active: session?.status === "active",
+    active: session?.status === "active" && rest?.is_active !== false,
     table_number: session?.restaurant_tables?.number ?? null,
     room_number: session?.rooms?.number ?? null,
   };
@@ -437,6 +457,7 @@ export async function submitCustomerOrder(
     .maybeSingle();
   if (!session || session.status !== "active") return { error: "Session is no longer active." };
   if (session.restaurant_id !== restaurantId) return { error: "Invalid session." };
+  if (!(await restaurantIsLive(service, restaurantId))) return { error: PAUSED };
 
   const { orderId, error } = await insertSessionOrder(service, sessionId, restaurantId, items);
   if (!orderId) return { error: error ?? "Failed to create order." };
@@ -494,6 +515,7 @@ export async function sendNotification(
 
   const contextId = tableId ?? roomId ?? null;
   if (!contextId) return { error: "No table or room context." };
+  if (!(await restaurantIsLive(service, restaurantId))) return { error: PAUSED };
 
   // Resolve the active session first — dedup is scoped to the session so that
   // stale notifications from previous dining sessions don't block new guests.
