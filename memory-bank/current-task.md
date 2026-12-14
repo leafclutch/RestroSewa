@@ -6,7 +6,7 @@ changes in `changelog.md`, and reset this file to the template below.
 ---
 
 ## Current Feature
-**Google review link + guest reports (2026-12-14) — BUILT, uncommitted, DEV only.**
+**Google review link + guest reports (2026-12-14) — BUILT, uncommitted; DB migrated DEV + prod.**
 Spec `docs/superpowers/specs/2026-12-14-guest-reports-design.md`, plan
 `docs/superpowers/plans/2026-12-14-guest-reports.md`.
 - Admin → Settings: "Google review link" card (`settings.google_review_url`, http/https only;
@@ -14,8 +14,8 @@ Spec `docs/superpowers/specs/2026-12-14-guest-reports-design.md`, plan
 - QR info card "Report a problem" (only with a table/room QR): message required (≤1000), name and
   phone optional. `submitGuestReport` resolves "Table N"/"Room N" server-side, refuses paused
   restaurants and foreign tables, max 3 per table/room per hour.
-- Table `guest_reports` — migration `20261214000000_guest_reports.sql` **applied to DEV only;
-  prod still pending** (needs the owner's go-ahead).
+- Table `guest_reports` — migration `20261214000000_guest_reports.sql` applied to DEV and
+  **prod (2026-12-15, owner's go-ahead)**: 133/133, RLS on, trigger + 4 indexes, anon 401.
 - Admin → Reports (`/admin/reports`, admins only): New/Resolved tabs, date+time, location, name,
   tel link, Mark resolved / Reopen (records who and when). Red sidebar count of new reports (+ phone
   menu dot), realtime topic `reports`, admin push "New guest report" (mutable as "Guest reports").
