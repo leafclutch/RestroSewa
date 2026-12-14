@@ -60,7 +60,7 @@ export function EditPermissionsForm({
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="w-full max-w-lg rounded-2xl flex flex-col gap-5 px-6 py-6 mb-8"
+        className="w-full max-w-lg rounded-2xl flex flex-col gap-5 px-4 py-5 sm:px-6 sm:py-6 mb-8"
         style={{ background: "var(--color-canvas)", boxShadow: "0 16px 48px rgba(0,0,0,0.18)" }}
         onClick={(e) => e.stopPropagation()}
       >

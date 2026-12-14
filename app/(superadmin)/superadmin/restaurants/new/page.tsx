@@ -110,7 +110,7 @@ export default function NewRestaurantPage() {
   const errorMsg = state && "error" in state ? state.error : null;
 
   return (
-    <div className="p-8 max-w-lg">
+    <div className="p-4 sm:p-8 max-w-lg">
       <Link
         href="/superadmin/dashboard"
         className="inline-flex items-center gap-1.5 text-sm mb-6"
@@ -129,7 +129,7 @@ export default function NewRestaurantPage() {
 
       <form
         action={action}
-        className="rounded-xl border px-6 py-6 flex flex-col gap-5"
+        className="rounded-xl border px-4 py-5 sm:px-6 sm:py-6 flex flex-col gap-5"
         style={{
           background: "var(--color-canvas)",
           borderColor: "var(--color-hairline)",

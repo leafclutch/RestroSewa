@@ -219,6 +219,24 @@
   --cat-teal: #0f766e;    --cat-teal-soft: #f0fdfa;
   --cat-indigo: #4338ca;  --cat-indigo-soft: #eef2ff;
   --cat-lime: #4d7c0f;    --cat-lime-soft: #f7fee7;
+
+  /* Chart series (superadmin usage analytics). Fixed order, never cycled; validated with
+   * the dataviz skill's validator against #ffffff (light) and #0f111a (dark). Slots 2–3 sit
+   * below 3:1 on white, so any chart using them must also carry visible labels. */
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-grid: #e7e7e7;
+  --viz-axis: #c2c2c2;
+  /* One colour per usage metric (only one is ever drawn per chart). Same palette, so the
+   * validator results above hold; orange/aqua/magenta are sub-3:1 on white, so their
+   * charts always carry visible value labels. */
+  --metric-bills: #257de0;
+  --metric-sales: #008a17;
+  --metric-tables: #6a4ce2;
+  --metric-qr: #f47230;
+  --metric-items: #00b894;
+  --metric-checkins: #ee7fac;
 }
 
 .dark {
@@ -256,6 +274,17 @@
   --color-hairline-input: #3b4360;
 
   --color-ruby: #f43f5e;
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-grid: #262b3b;
+  --viz-axis: #3b4360;
+  --metric-bills: #338ced;
+  --metric-sales: #0aac23;
+  --metric-tables: #9887ef;
+  --metric-qr: #e76624;
+  --metric-items: #00a888;
+  --metric-checkins: #e24d8b;
   --color-magenta: #fb7185;
   --color-lemon: #f59e0b;
   --color-shadow-blue: #020617;

@@ -4,6 +4,9 @@ Future work, grouped by priority. Keep this the long-term plan; move items to `c
 when picked up and to `completed.md` when shipped.
 
 ## High priority
+- **Superadmin usage analytics** (planned 2026-12-09, starting 2026-12-10): per-restaurant
+  tables/bills/QR use/sales + server request load, ranking on the superadmin dashboard and charts
+  on each restaurant's page. Full plan: `plan-superadmin-usage-analytics.md`.
 - **Ship the Daily Finance Report to production** (ops config only — see `current-task.md`).
 - **Weekly / monthly / yearly reports.** Reuse the reporting service (`ReportPdf` chrome, Gmail
   mailer, orchestrator shape, `report_deliveries.period_type`) — a new model builder + layout +

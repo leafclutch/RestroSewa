@@ -51,7 +51,7 @@ export function RestaurantDetailClient({ restaurant }: { restaurant: RestaurantD
 
   return (
     <div
-      className="rounded-xl border px-6 py-5 mb-6"
+      className="rounded-xl border px-4 py-4 sm:px-6 sm:py-5 mb-6"
       style={{ background: "var(--color-canvas)", borderColor: "var(--color-hairline)" }}
     >
       <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -114,7 +114,7 @@ export function RestaurantDetailClient({ restaurant }: { restaurant: RestaurantD
       </div>
 
       <div
-        className="mt-4 pt-4 border-t grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm"
+        className="mt-4 pt-4 border-t grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm"
         style={{ borderColor: "var(--color-hairline)" }}
       >
         {/* min-w-0 on the cell + break-all on the link: a grid item defaults to
@@ -168,7 +168,7 @@ export function RestaurantDetailClient({ restaurant }: { restaurant: RestaurantD
           </div>
         )}
         {restaurant.address && (
-          <div className="col-span-1 sm:col-span-2 min-w-0">
+          <div className="col-span-1 sm:col-span-2 lg:col-span-3 min-w-0">
             <p style={{ color: "var(--color-ink-mute)", fontSize: 11 }}>ADDRESS</p>
             <p className="mt-0.5" style={{ color: "var(--color-ink)" }}>{restaurant.address}</p>
           </div>

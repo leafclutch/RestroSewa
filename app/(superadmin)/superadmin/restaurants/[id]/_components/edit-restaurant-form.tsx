@@ -40,7 +40,7 @@ export function EditRestaurantForm({
   return (
     <form
       action={action}
-      className="rounded-xl border px-6 py-5 flex flex-col gap-5"
+      className="rounded-xl border px-4 py-4 sm:px-6 sm:py-5 mb-6 flex flex-col gap-5"
       style={{ background: "var(--color-canvas)", borderColor: "var(--color-primary)", borderWidth: 1.5 }}
     >
       <input type="hidden" name="id" value={restaurant.id} />

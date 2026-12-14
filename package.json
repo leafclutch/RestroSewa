@@ -31,6 +31,7 @@
     "radix-ui": "latest",
     "react": "latest",
     "react-dom": "latest",
+    "recharts": "^3.11.3",
     "server-only": "^0.0.1",
     "tailwind-merge": "latest",
     "web-push": "^3.6.7"
