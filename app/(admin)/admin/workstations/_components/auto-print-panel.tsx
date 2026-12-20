@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import {
   Check,
   Copy,
+  Download,
   KeyRound,
   Laptop,
   Pencil,
@@ -304,14 +305,31 @@ function AgentsCard({
       className="rounded-xl border p-5 flex flex-col gap-4"
       style={{ background: "var(--color-canvas)", borderColor: "var(--color-hairline)" }}
     >
-      <div>
-        <p className="text-sm font-medium flex items-center gap-2" style={{ color: "var(--color-ink)" }}>
-          <Laptop size={15} /> Print Computers (Local Print Agents)
-        </p>
-        <p className="text-xs mt-0.5" style={{ color: "var(--color-ink-mute)" }}>
-          Register the Windows computer connected to your thermal printer(s), then pair it once
-          using the 10-minute code below.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium flex items-center gap-2" style={{ color: "var(--color-ink)" }}>
+            <Laptop size={15} /> Print Computers (Local Print Agents)
+          </p>
+          <p className="text-xs mt-0.5" style={{ color: "var(--color-ink-mute)" }}>
+            Download the Windows Print Agent on the computer connected to your thermal printer(s),
+            unzip it, and double-click <code className="font-mono">setup-windows.bat</code> with the
+            10-minute pairing code below.
+          </p>
+        </div>
+        {canEdit && (
+          <a
+            href="/api/print-agent/download"
+            download="HRestroSewa-Print-Agent.zip"
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border shrink-0 transition-colors"
+            style={{
+              borderColor: "var(--color-primary)",
+              color: "var(--color-primary)",
+              background: "rgba(99, 102, 241, 0.06)",
+            }}
+          >
+            <Download size={13} /> Download Windows Agent (.zip)
+          </a>
+        )}
       </div>
 
       {pairingBanner && (
@@ -357,10 +375,16 @@ function AgentsCard({
           </div>
           <p className="text-[11px]" style={{ color: "var(--color-ink-mute)" }}>
             Expires at {new Date(pairingBanner.expiresAt).toLocaleTimeString("en-IN", { timeStyle: "short" })}.
-            Run on the restaurant PC (or double-click <code className="font-mono">setup-windows.bat</code>):{" "}
-            <code className="font-mono">
-              node src/index.mjs pair --server {typeof window !== "undefined" ? window.location.origin : "https://hrestrosewa.leafclutch.com.np"} --code {pairingBanner.code}
-            </code>
+            On the printer computer: click{" "}
+            <a
+              href="/api/print-agent/download"
+              download="HRestroSewa-Print-Agent.zip"
+              className="underline font-medium"
+              style={{ color: "var(--color-primary)" }}
+            >
+              Download Windows Agent (.zip)
+            </a>
+            , extract it, and double-click <code className="font-mono">setup-windows.bat</code> (requires Node.js).
           </p>
         </div>
       )}

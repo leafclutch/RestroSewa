@@ -35,10 +35,20 @@ if ([string]::IsNullOrWhiteSpace($pairingCode)) {
   exit 1
 }
 
-$agentEntry = (Resolve-Path (Join-Path $PSScriptRoot "src\index.mjs")).Path
-$configPath = "$env:PROGRAMDATA\HRestroSewaPrintAgent\config.json"
+$installRoot = "$env:PROGRAMDATA\HRestroSewaPrintAgent"
+$installedAgentDir = Join-Path $installRoot "agent"
+$configPath = Join-Path $installRoot "config.json"
 
 Write-Host ""
+Write-Host "Installing agent files to $installedAgentDir ..." -ForegroundColor Cyan
+New-Item -ItemType Directory -Force -Path $installedAgentDir | Out-Null
+Copy-Item -Path (Join-Path $PSScriptRoot "package.json") -Destination $installedAgentDir -Force
+Copy-Item -Path (Join-Path $PSScriptRoot "src") -Destination $installedAgentDir -Recurse -Force
+Copy-Item -Path (Join-Path $PSScriptRoot "scripts") -Destination $installedAgentDir -Recurse -Force
+
+$agentEntry = Join-Path $installedAgentDir "src\index.mjs"
+$installServiceScript = Join-Path $installedAgentDir "scripts\install-windows-service.ps1"
+
 Write-Host "Pairing computer with $serverUrl ..." -ForegroundColor Cyan
 & node $agentEntry pair --server $serverUrl.Trim() --code $pairingCode.Trim() --config $configPath
 if ($LASTEXITCODE -ne 0) {
@@ -50,7 +60,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "Installing background Windows startup service..." -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot "scripts\install-windows-service.ps1") `
+& $installServiceScript `
   -NodePath $nodeCmd.Source `
   -AgentEntry $agentEntry `
   -ConfigPath $configPath
