@@ -9,6 +9,8 @@ import {
   updatePrintSettings,
 } from "@/app/actions/workstations";
 import type { ActionResult, WorkstationRow, PaperWidth } from "@/app/actions/workstations";
+import type { PrintingAdminData } from "@/app/actions/printers";
+import { AutoPrintConfigPanel, PrintQueuePanel } from "./auto-print-panel";
 import { defaultTicketCode, ticketCodeOf } from "@/lib/workstations/ticket-code";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -305,36 +307,140 @@ export function WorkstationsClient({
   workstations,
   restaurantId,
   paperWidth,
+  printingData,
+  canManagePrinters,
+  canRetryPrintJobs,
 }: {
   workstations: WorkstationRow[];
   restaurantId: string;
   paperWidth: PaperWidth;
+  printingData: PrintingAdminData | null;
+  canManagePrinters: boolean;
+  canRetryPrintJobs: boolean;
 }) {
-  return (
-    <div className="flex flex-col gap-6 max-w-lg">
-      <ReceiptPrinterSettings paperWidth={paperWidth} />
+  const [tab, setTab] = useState<"workstations" | "printers" | "queue">("workstations");
 
-      {workstations.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--color-ink-mute)" }}>
-          No workstations yet. Add your first one below.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {workstations.map((w) => (
-            <WorkstationCard key={w.id} w={w} restaurantId={restaurantId} />
-          ))}
+  if (!printingData) {
+    return (
+      <div className="flex flex-col gap-6 max-w-lg">
+        <ReceiptPrinterSettings paperWidth={paperWidth} />
+
+        {workstations.length === 0 ? (
+          <p className="text-sm" style={{ color: "var(--color-ink-mute)" }}>
+            No workstations yet. Add your first one below.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {workstations.map((w) => (
+              <WorkstationCard key={w.id} w={w} restaurantId={restaurantId} />
+            ))}
+          </div>
+        )}
+
+        <div
+          className="rounded-xl border px-5 py-5"
+          style={{ background: "var(--color-canvas)", borderColor: "var(--color-hairline)" }}
+        >
+          <p className="text-sm font-medium mb-3" style={{ color: "var(--color-ink)" }}>
+            Add workstation
+          </p>
+          <AddWorkstationForm restaurantId={restaurantId} />
+        </div>
+      </div>
+    );
+  }
+
+  const failedOrQueuedCount = printingData.recentJobs.filter(
+    (j) =>
+      j.status === "pending" ||
+      j.status === "processing" ||
+      j.status === "retry_required" ||
+      j.status === "failed"
+  ).length;
+  const onlineAgentCount = printingData.agents.filter((a) => a.is_online).length;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Section Tabs */}
+      <div
+        className="flex flex-wrap gap-1 border-b pb-3"
+        style={{ borderColor: "var(--color-hairline)" }}
+      >
+        {(
+          [
+            { key: "workstations", label: "Workstations & Paper" },
+            {
+              key: "printers",
+              label: `Auto-Print & Printers${
+                printingData.settings.autoPrintEnabled
+                  ? ` (${onlineAgentCount} online)`
+                  : ""
+              }`,
+            },
+            {
+              key: "queue",
+              label: `Print Queue${failedOrQueuedCount > 0 ? ` (${failedOrQueuedCount})` : ""}`,
+            },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className="text-sm px-3.5 py-1.5 rounded-lg border transition-colors"
+            style={{
+              borderColor: tab === t.key ? "var(--color-primary)" : "var(--color-hairline)",
+              color: tab === t.key ? "var(--color-primary)" : "var(--color-ink-mute)",
+              background: tab === t.key ? "rgba(99, 102, 241, 0.08)" : "var(--color-canvas)",
+              fontWeight: tab === t.key ? 500 : 400,
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "workstations" && (
+        <div className="flex flex-col gap-6 max-w-lg">
+          <ReceiptPrinterSettings paperWidth={paperWidth} />
+
+          {workstations.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--color-ink-mute)" }}>
+              No workstations yet. Add your first one below.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {workstations.map((w) => (
+                <WorkstationCard key={w.id} w={w} restaurantId={restaurantId} />
+              ))}
+            </div>
+          )}
+
+          <div
+            className="rounded-xl border px-5 py-5"
+            style={{ background: "var(--color-canvas)", borderColor: "var(--color-hairline)" }}
+          >
+            <p className="text-sm font-medium mb-3" style={{ color: "var(--color-ink)" }}>
+              Add workstation
+            </p>
+            <AddWorkstationForm restaurantId={restaurantId} />
+          </div>
         </div>
       )}
 
-      <div
-        className="rounded-xl border px-5 py-5"
-        style={{ background: "var(--color-canvas)", borderColor: "var(--color-hairline)" }}
-      >
-        <p className="text-sm font-medium mb-3" style={{ color: "var(--color-ink)" }}>
-          Add workstation
-        </p>
-        <AddWorkstationForm restaurantId={restaurantId} />
-      </div>
+      {tab === "printers" && (
+        <AutoPrintConfigPanel
+          workstations={workstations}
+          printingData={printingData}
+          canEdit={canManagePrinters}
+        />
+      )}
+
+      {tab === "queue" && (
+        <div className="max-w-3xl">
+          <PrintQueuePanel jobs={printingData.recentJobs} canRetry={canRetryPrintJobs} />
+        </div>
+      )}
     </div>
   );
 }

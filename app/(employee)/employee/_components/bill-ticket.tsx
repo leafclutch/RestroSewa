@@ -28,6 +28,8 @@ export type RestaurantInfo = {
   // AND the workstation tickets so every document on an order reads the same.
   bill_number_pad?: number;
   bill_number_label?: "bill" | "order";
+  // Superadmin feature flag: true when automatic local-agent KOT printing is granted.
+  auto_kot_print_enabled?: boolean;
 };
 
 export type BillItem = { id: string; item_name: string; item_price: number; quantity: number; is_custom?: boolean };

@@ -1,0 +1,62 @@
+#Requires -RunAsAdministrator
+<#
+.SYNOPSIS
+  Guided one-click setup wizard for HRestroSewa Local Print Agent on a restaurant's Windows PC.
+#>
+$ErrorActionPreference = "Stop"
+
+Write-Host ""
+Write-Host "==========================================" -ForegroundColor Cyan
+Write-Host "  HRestroSewa Local Print Agent Setup" -ForegroundColor Cyan
+Write-Host "==========================================" -ForegroundColor Cyan
+Write-Host ""
+
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if (-not $nodeCmd) {
+  Write-Host "Node.js is not installed on this computer." -ForegroundColor Red
+  Write-Host "Please install Node.js LTS from https://nodejs.org/ and run this setup again." -ForegroundColor Yellow
+  Read-Host "Press Enter to exit"
+  exit 1
+}
+
+$nodeVer = (& node -v).Trim()
+Write-Host "Found Node.js $nodeVer at $($nodeCmd.Source)" -ForegroundColor Green
+
+$defaultUrl = "https://hrestrosewa.leafclutch.com.np"
+$serverUrl = Read-Host "HRestroSewa Server URL (press Enter for $defaultUrl)"
+if ([string]::IsNullOrWhiteSpace($serverUrl)) {
+  $serverUrl = $defaultUrl
+}
+
+$pairingCode = Read-Host "Enter the 10-minute Pairing Code from Admin -> Workstations (e.g. HRS-XXXX-XXXX)"
+if ([string]::IsNullOrWhiteSpace($pairingCode)) {
+  Write-Host "Pairing code is required." -ForegroundColor Red
+  Read-Host "Press Enter to exit"
+  exit 1
+}
+
+$agentEntry = (Resolve-Path (Join-Path $PSScriptRoot "src\index.mjs")).Path
+$configPath = "$env:PROGRAMDATA\HRestroSewaPrintAgent\config.json"
+
+Write-Host ""
+Write-Host "Pairing computer with $serverUrl ..." -ForegroundColor Cyan
+& node $agentEntry pair --server $serverUrl.Trim() --code $pairingCode.Trim() --config $configPath
+if ($LASTEXITCODE -ne 0) {
+  Write-Host ""
+  Write-Host "Pairing failed. Check the code and internet connection, then try again." -ForegroundColor Red
+  Read-Host "Press Enter to exit"
+  exit 1
+}
+
+Write-Host ""
+Write-Host "Installing background Windows startup service..." -ForegroundColor Cyan
+& (Join-Path $PSScriptRoot "scripts\install-windows-service.ps1") `
+  -NodePath $nodeCmd.Source `
+  -AgentEntry $agentEntry `
+  -ConfigPath $configPath
+
+Write-Host ""
+Write-Host "Setup complete! The Print Agent is now running in the background." -ForegroundColor Green
+Write-Host "Go back to HRestroSewa -> Workstations & Printing -> Auto-Print & Printers to select your thermal printer and run a Test Print." -ForegroundColor Green
+Write-Host ""
+Read-Host "Press Enter to close"

@@ -90,6 +90,9 @@ export function RestaurantDetailClient({ restaurant }: { restaurant: RestaurantD
               {daysRemaining <= 0 ? "Expired" : `${daysRemaining} days left`}
             </Badge>
           )}
+          {restaurant.auto_kot_print_enabled && (
+            <Badge color="var(--color-primary)">Auto KOT Print</Badge>
+          )}
           <button
             type="button"
             onClick={() => setEditing(true)}

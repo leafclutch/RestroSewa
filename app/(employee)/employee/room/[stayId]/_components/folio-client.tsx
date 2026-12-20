@@ -1721,6 +1721,7 @@ export function FolioClient({
                     // KOT/BOT is billing/order-management only now — a waiter (who has
                     // create/manage orders) must NOT be able to print kitchen tickets.
                     canPrintTickets={canPrintTickets}
+                    canRetryPrintJobs={canPrintTickets || canCreateOrders}
                     // The bill for a room is the FOLIO — room nights, extras and
                     // food together — not the session's food-only total. It prints
                     // from the folio below, so the session's bill ticket is off.

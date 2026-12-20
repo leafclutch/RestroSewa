@@ -1,0 +1,17 @@
+{
+  "name": "hrestrosewa-print-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone lightweight local background print agent for HRestroSewa automatic KOT/BOT printing (Windows Spooler + LAN TCP 9100). Zero dependencies.",
+  "scripts": {
+    "pair": "node src/index.mjs pair",
+    "start": "node src/index.mjs run",
+    "start:dry": "node src/index.mjs run --dry-run",
+    "list-printers": "node src/index.mjs list-printers",
+    "test": "node --test src/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.17.0"
+  }
+}

@@ -111,6 +111,7 @@ export default async function SessionPage({
     bill_number_label: config.bill_number_label,
     tax_percent: config.tax_percent,
     service_charge_percent: config.service_charge_percent,
+    auto_kot_print_enabled: config.autoKotPrintFeatureEnabled,
   };
 
   // Discounts exist only where an admin has set a discount PIN. The hash is collapsed to a

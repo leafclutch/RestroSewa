@@ -69,6 +69,7 @@ export default function NewRestaurantPage() {
   const [qrMode, setQrMode] = useState<"ordering_enabled" | "ordering_no_pin" | "view_only">("ordering_no_pin");
   const [menuImagesEnabled, setMenuImagesEnabled] = useState(false);
   const [membershipEnabled, setMembershipEnabled] = useState(false);
+  const [autoKotPrintEnabled, setAutoKotPrintEnabled] = useState(false);
 
   useEffect(() => {
     if (state && "redirectTo" in state) {
@@ -468,6 +469,49 @@ export default function NewRestaurantPage() {
                     {v
                       ? "Members get a discount at the till"
                       : "No membership"}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Automatic KOT/BOT printing via Local Print Agent. Off by default. */}
+        <div
+          className="flex flex-col gap-3 rounded-lg border px-4 py-4"
+          style={{ borderColor: "var(--color-hairline)", background: "var(--color-canvas-soft)" }}
+        >
+          <p
+            className="text-xs font-medium uppercase"
+            style={{ color: "var(--color-ink-mute)", letterSpacing: "0.08em" }}
+          >
+            Automatic KOT Printing
+          </p>
+          <div className="flex gap-3">
+            {([true, false] as const).map((v) => (
+              <label
+                key={String(v)}
+                className="flex items-center gap-2 cursor-pointer text-sm px-3 py-2.5 rounded-lg border flex-1"
+                style={{
+                  borderColor: autoKotPrintEnabled === v ? "var(--color-primary)" : "var(--color-hairline-input)",
+                  background: autoKotPrintEnabled === v ? "rgba(99,102,241,0.06)" : "var(--color-canvas)",
+                  color: "var(--color-ink)",
+                }}
+              >
+                <input
+                  type="radio"
+                  name="auto_kot_print_enabled"
+                  value={String(v)}
+                  checked={autoKotPrintEnabled === v}
+                  onChange={() => setAutoKotPrintEnabled(v)}
+                  className="accent-indigo-500"
+                />
+                <span>
+                  <span className="font-medium block text-xs">{v ? "Enabled" : "Disabled"}</span>
+                  <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>
+                    {v
+                      ? "Mobile orders auto-print via local print agent"
+                      : "Manual browser printing only"}
                   </span>
                 </span>
               </label>

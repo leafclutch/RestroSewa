@@ -32,6 +32,10 @@ import {
   loadOrderContext,
   captureStations,
 } from "@/lib/notify";
+import {
+  enqueueAutoPrintForOrder,
+  enqueueAutoVoidForCancellations,
+} from "@/lib/printing/auto-enqueue";
 
 export type ActionResult = { error: string } | null;
 
@@ -168,6 +172,8 @@ export type SessionDetail = {
   /** Every Order Ticket generated for this session so far, oldest first — the reprint
    *  history. A station appears once per print, not once per session. */
   tickets: OrderTicketRow[];
+  /** Void cancellation lines keyed by void ticket id, for accurate void reprints. */
+  voidLinesByTicketId?: Record<string, VoidTicketLine[]>;
   /** Every table shift / room move this session has been through, oldest first. */
   transfers: SessionTransferRow[];
   /**
@@ -765,6 +771,16 @@ export async function approveTableActivation(notificationId: string): Promise<Ac
   // agreed to cook anything. Now they have.
   if (notif.order_id) {
     await emitNewOrder(service, ru.restaurant_id, notif.order_id);
+    if (notif.session_id) {
+      await enqueueAutoPrintForOrder(service, {
+        restaurantId: ru.restaurant_id,
+        sessionId: notif.session_id,
+        orderId: notif.order_id,
+        source: "customer",
+        triggeredBy: ru.id,
+        staffName: ru.display_name,
+      });
+    }
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -926,6 +942,31 @@ export async function getSessionDetail(
   );
 
   const tickets = ((ticketsRes.data ?? []) as OrderTicketRow[]);
+  const voidTicketIds = tickets.filter((t) => t.kind === "void").map((t) => t.id);
+  const voidLinesByTicketId: Record<string, VoidTicketLine[]> = {};
+  if (voidTicketIds.length > 0) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: vRows } = await (service as any)
+      .from("session_order_item_cancellations")
+      .select("id, qty, cancelled_at, void_ticket_id, session_order_items ( id, item_name, workstation_id, workstation_name, is_custom )")
+      .in("void_ticket_id", voidTicketIds)
+      .order("cancelled_at");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const r of (vRows as any[]) ?? []) {
+      const tid = r.void_ticket_id as string | null;
+      if (!tid) continue;
+      const soi = Array.isArray(r.session_order_items) ? r.session_order_items[0] : r.session_order_items;
+      (voidLinesByTicketId[tid] ??= []).push({
+        cancellation_id: r.id,
+        item_id: soi?.id ?? "",
+        item_name: soi?.item_name ?? "Item",
+        qty: Number(r.qty ?? 0),
+        workstation_id: soi?.workstation_id ?? null,
+        workstation_name: soi?.workstation_name ?? null,
+        is_custom: Boolean(soi?.is_custom),
+      });
+    }
+  }
   const trRows = transfersRes.data;
   const transfers: SessionTransferRow[] = (
     (trRows ?? []) as {
@@ -971,6 +1012,7 @@ export async function getSessionDetail(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     bill_number: (session as any).bill_number ?? null,
     tickets,
+    voidLinesByTicketId,
     transfers,
     items,
     allItems,
@@ -1056,6 +1098,14 @@ export async function submitOrder(
   // ring the stations that have to make it — a chef with their hands full and their
   // back to the screen cannot see a queue.
   await emitNewOrder(service, ru.restaurant_id, order.id as string);
+  await enqueueAutoPrintForOrder(service, {
+    restaurantId: ru.restaurant_id,
+    sessionId,
+    orderId: order.id as string,
+    source: "staff",
+    triggeredBy: ru.id,
+    staffName: ru.display_name,
+  });
 
   revalidatePath("/employee/queue");
   // Not a redirect(): the desktop/tablet split-view keeps `MenuBrowser` mounted in
@@ -1910,6 +1960,15 @@ export async function cancelOrder(orderId: string): Promise<ActionResult> {
   // Only now — the cancellation is real. Something may already be on the heat, and
   // every second it stays there is food in the bin.
   if (ctx) await emitOrderCancelled(service, ctx, captured);
+  if (co?.session_id) {
+    await enqueueAutoVoidForCancellations(service, {
+      restaurantId: ru.restaurant_id,
+      sessionId: co.session_id as string,
+      orderId,
+      triggeredBy: ru.id,
+      staffName: ru.display_name,
+    });
+  }
 
   revalidatePath("/employee/queue");
   revalidatePath("/employee/dashboard");
@@ -1953,10 +2012,12 @@ export async function cancelOrderItem(
     .eq("id", itemId)
     .maybeSingle();
 
+  let cancelSessionId: string | null = null;
   if (item?.order_id) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: co } = await (service as any)
       .from("session_orders").select("session_id, sessions ( table_id, room_id )").eq("id", item.order_id).maybeSingle();
+    cancelSessionId = (co?.session_id as string | null) ?? null;
     if (co?.session_id && (await walkInWriteBlocked(service, ru, co.session_id))) {
       return { error: "You don't have permission to manage walk-ins." };
     }
@@ -2028,6 +2089,15 @@ export async function cancelOrderItem(
   }
 
   if (ctx && captured) await emitOrderCancelled(service, ctx, captured);
+  if (cancelSessionId) {
+    await enqueueAutoVoidForCancellations(service, {
+      restaurantId: ru.restaurant_id,
+      sessionId: cancelSessionId,
+      itemId,
+      triggeredBy: ru.id,
+      staffName: ru.display_name,
+    });
+  }
 
   revalidatePath("/employee/queue");
   revalidatePath("/employee/dashboard");
