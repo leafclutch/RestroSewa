@@ -1386,6 +1386,7 @@ export function SessionClient({
               workstations={workstations}
               canPrintTickets={canPrintTickets}
               canPrintBill={canCloseBills}
+              canRetryPrintJobs={canPrintTickets || canCreateOrders}
               discount={discount}
               membershipDiscount={!!activeMember && discount > 0}
             />

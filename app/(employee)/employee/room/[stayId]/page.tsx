@@ -103,6 +103,7 @@ export default async function RoomPage({
         // own printed bill disagree.
         tax_percent: config.tax_percent,
         service_charge_percent: config.service_charge_percent,
+        auto_kot_print_enabled: config.autoKotPrintFeatureEnabled,
       }}
       staffName={restaurantUser.display_name}
       workstations={workstations}

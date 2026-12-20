@@ -7,6 +7,7 @@ import { emitTableActivationRequest, emitNewOrder } from "@/lib/notify";
 import { notifyStaff, notifyGuestReport } from "@/lib/push/send";
 import { parseReportInput, REPORT_LIMITS } from "@/lib/guest-reports";
 import { resolveOrderItems } from "@/lib/order-items";
+import { enqueueAutoPrintForOrder } from "@/lib/printing/auto-enqueue";
 
 export type CustomerOrderItem = {
   id: string;
@@ -216,6 +217,14 @@ async function insertSessionOrder(
   // through here to HOLD an order pending approval, does not wake a chef about food
   // nobody has agreed to cook yet.
   await emitNewOrder(service, restaurantId, order.id as string);
+  await enqueueAutoPrintForOrder(service, {
+    restaurantId,
+    sessionId,
+    orderId: order.id as string,
+    source: "customer",
+    triggeredBy: null,
+    staffName: "QR Order",
+  });
 
   return { orderId: order.id as string };
 }

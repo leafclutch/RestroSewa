@@ -1,10 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { SessionDetail, OrderItemRow, OrderTicketRow, VoidTicketLine } from "@/app/actions/pos";
 import { generateOrderTicket, generateVoidTicket, getPendingVoids } from "@/app/actions/pos";
-import { Printer, Receipt, RotateCcw, Ban } from "lucide-react";
+import {
+  cancelPrintJob,
+  enqueueTicketReprint,
+  getSessionPrintOverview,
+  retryPrintJob,
+  type SessionPrintJobSummary,
+  type SessionPrintOverview,
+} from "@/app/actions/printers";
+import { useRealtime } from "@/lib/realtime/use-realtime";
+import { isRetryableJobStatus, type PrintJobStatus } from "@/lib/printing/ticket-payload";
+import { AlertTriangle, Printer, Receipt, RotateCcw, Ban, Send } from "lucide-react";
 import {
   PrintModal,
   BillTicket,
@@ -318,6 +328,7 @@ export function SessionPrintButtons({
   workstations,
   canPrintTickets,
   canPrintBill,
+  canRetryPrintJobs,
   discount = 0,
   membershipDiscount = false,
 }: {
@@ -329,6 +340,8 @@ export function SessionPrintButtons({
   /** Ticket generation — a billing/order-management action (Cashier/Receptionist), NOT any waiter. */
   canPrintTickets: boolean;
   canPrintBill: boolean;
+  /** Retry failed auto-print KOT jobs (includes waiters with CREATE_ORDERS). */
+  canRetryPrintJobs?: boolean;
   /** What the cashier has typed into the payment form so far — printed on the unpaid
    *  bill so the customer sees the reduction before paying. */
   discount?: number;
@@ -336,6 +349,34 @@ export function SessionPrintButtons({
   membershipDiscount?: boolean;
 }) {
   const router = useRouter();
+  const allowRetry = canRetryPrintJobs ?? canPrintTickets;
+  const [jobPending, startJobAction] = useTransition();
+  const [jobMessage, setJobMessage] = useState<{ err?: string; ok?: string } | null>(null);
+  const [printOverview, setPrintOverview] = useState<SessionPrintOverview | null>(null);
+
+  const autoPrintFeatureOn = restaurant.auto_kot_print_enabled === true;
+  const loadPrintOverview = useCallback(() => {
+    if (!autoPrintFeatureOn) return;
+    if (!canPrintTickets && !allowRetry) return;
+    getSessionPrintOverview(session.id)
+      .then(setPrintOverview)
+      .catch(() => {});
+  }, [session.id, autoPrintFeatureOn, canPrintTickets, allowRetry]);
+
+  useEffect(loadPrintOverview, [loadPrintOverview, session.tickets]);
+  useRealtime(autoPrintFeatureOn ? ["print_jobs", "workstations"] : [], loadPrintOverview);
+
+  // Latest print job(s) indexed by order_ticket_id.
+  const jobsByTicketId = useMemo(() => {
+    const map = new Map<string, SessionPrintJobSummary[]>();
+    for (const j of printOverview?.jobs ?? []) {
+      if (!j.order_ticket_id) continue;
+      const list = map.get(j.order_ticket_id) ?? [];
+      list.push(j);
+      map.set(j.order_ticket_id, list);
+    }
+    return map;
+  }, [printOverview]);
   // Which docket's preview is open (station key), or "bill", or a `reprint:<id>`, or null.
   const [openKey, setOpenKey] = useState<string | null>(null);
   // Freeze the ticket's date/number for the life of a preview.
@@ -423,7 +464,11 @@ export function SessionPrintButtons({
 
   const showTickets = canPrintTickets && rows.length > 0;
   const showVoids = canPrintTickets && voidsByStation.size > 0;
-  if (!showTickets && !showVoids && !canPrintBill) return null;
+  const showAutoPrintStatus =
+    allowRetry &&
+    Boolean(printOverview?.autoPrintEnabled) &&
+    (session.tickets.length > 0 || (printOverview?.hasConfiguredAgents && !printOverview?.hasOnlineAgent));
+  if (!showTickets && !showVoids && !canPrintBill && !showAutoPrintStatus) return null;
 
   // The bill: ACTIVE units only, so the printed line totals equal the session total.
   const billItems: BillItem[] = session.items
@@ -517,12 +562,97 @@ export function SessionPrintButtons({
   // whose food was cancelled afterwards still has to reprint as the kitchen was
   // handed it — reading the live list made those tickets reprint as "No items."
   const itemsOfTicket = (id: string) => session.allItems.filter((i) => i.ticket_id === id);
+  const voidLinesOfTicket = (id: string) => session.voidLinesByTicketId?.[id] ?? [];
   const reprintTicket = openKey?.startsWith("reprint:")
     ? session.tickets.find((t) => t.id === openKey.slice("reprint:".length)) ?? null
     : null;
 
+  const jobBadgeStyle = (status: PrintJobStatus) => {
+    switch (status) {
+      case "printed":
+        return { label: "Auto-printed", color: "#15803d", bg: "rgba(34,197,94,0.12)" };
+      case "processing":
+        return { label: "Printing…", color: "#2563eb", bg: "rgba(59,130,246,0.12)" };
+      case "pending":
+        return { label: "Queued", color: "#b45309", bg: "rgba(245,158,11,0.12)" };
+      case "retry_required":
+        return { label: "Retrying…", color: "#c2410c", bg: "rgba(249,115,22,0.12)" };
+      case "failed":
+        return { label: "Print failed", color: "#dc2626", bg: "rgba(239,68,68,0.12)" };
+      case "expired":
+        return { label: "Expired", color: "#64748b", bg: "rgba(100,116,139,0.14)" };
+      case "cancelled":
+        return { label: "Cancelled", color: "#64748b", bg: "rgba(100,116,139,0.14)" };
+    }
+  };
+
+  const handleRetryJob = (jobId: string) => {
+    setJobMessage(null);
+    startJobAction(async () => {
+      const res = await retryPrintJob(jobId);
+      if (res.error) setJobMessage({ err: res.error });
+      else {
+        setJobMessage({ ok: "Print job re-queued." });
+        loadPrintOverview();
+      }
+    });
+  };
+
+  const handleCancelJob = (jobId: string) => {
+    setJobMessage(null);
+    startJobAction(async () => {
+      const res = await cancelPrintJob(jobId);
+      if (res.error) setJobMessage({ err: res.error });
+      else loadPrintOverview();
+    });
+  };
+
+  const handleAgentReprint = (ticketId: string) => {
+    setJobMessage(null);
+    startJobAction(async () => {
+      const res = await enqueueTicketReprint(ticketId);
+      if (res.error) setJobMessage({ err: res.error });
+      else {
+        setJobMessage({ ok: "Reprint sent to thermal printer." });
+        loadPrintOverview();
+      }
+    });
+  };
+
+  const agentOfflineBanner =
+    printOverview?.autoPrintEnabled &&
+    printOverview.hasConfiguredAgents &&
+    !printOverview.hasOnlineAgent;
+
   return (
     <>
+      {agentOfflineBanner && (
+        <div
+          className="mb-2 rounded-xl border px-3 py-2 flex items-center gap-2 text-xs"
+          style={{
+            borderColor: "rgba(245,158,11,0.45)",
+            background: "rgba(245,158,11,0.10)",
+            color: "#b45309",
+          }}
+        >
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>
+            Print computer is offline — new KOTs are queued and will print on reconnect
+            {canPrintTickets ? ", or use manual browser Print below." : "."}
+          </span>
+        </div>
+      )}
+
+      {jobMessage?.err && (
+        <p className="mb-2 text-xs" style={{ color: "var(--color-ruby)" }}>
+          {jobMessage.err}
+        </p>
+      )}
+      {jobMessage?.ok && (
+        <p className="mb-2 text-xs" style={{ color: "var(--color-success)" }}>
+          {jobMessage.ok}
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {showTickets &&
           rows.map((d) => (
@@ -570,38 +700,111 @@ export function SessionPrintButtons({
         )}
       </div>
 
-      {/* Reprint history. A ticket already sent to a station can be re-printed as often
-          as the paper jams demand — same number, same items, nothing re-issued. */}
-      {showTickets && session.tickets.length > 0 && (
+      {/* Reprint history + live auto-print status. Visible to cashiers/billers AND to
+          waiters when automatic printing is enabled so they can monitor & retry failed KOTs. */}
+      {(showTickets || showAutoPrintStatus) && session.tickets.length > 0 && (
         <div className="mt-2 rounded-xl border overflow-hidden" style={{ borderColor: "var(--color-hairline)" }}>
           <p className="px-3 py-1.5 text-xs" style={{ color: "var(--color-ink-mute)", background: "var(--color-canvas-soft)" }}>
             Tickets sent
           </p>
           {session.tickets.map((t) => {
             const code = codeOfTicket(t, workstations);
-            const n = itemsOfTicket(t.id).length;
+            const isVoidTicket = t.kind === "void";
+            const n = isVoidTicket ? voidLinesOfTicket(t.id).length : itemsOfTicket(t.id).length;
+            const ticketJobs = jobsByTicketId.get(t.id) ?? [];
+            const latestJob = ticketJobs[0] ?? null;
+            const badge = latestJob ? jobBadgeStyle(latestJob.status) : null;
+            const canCancelQueued =
+              latestJob &&
+              (latestJob.status === "pending" ||
+                latestJob.status === "retry_required" ||
+                latestJob.status === "failed");
             return (
               <div
                 key={t.id}
-                className="flex items-center justify-between px-3 py-2 border-t text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t text-sm"
                 style={{ borderColor: "var(--color-hairline)" }}
               >
-                <span style={{ color: "var(--color-ink)" }}>
-                  {t.ot_number != null ? formatOtNumber(code, t.ot_number) : code}
-                  <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>
-                    {" · "}{n} item{n === 1 ? "" : "s"}
-                    {" · "}
-                    {new Date(t.printed_at).toLocaleTimeString("en-IN", { timeStyle: "short" })}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openPreview(`reprint:${t.id}`)}
-                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border"
-                  style={{ borderColor: "var(--color-hairline)", color: "var(--color-ink-mute)" }}
-                >
-                  <RotateCcw size={12} /> Reprint
-                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span style={{ color: "var(--color-ink)" }}>
+                      {isVoidTicket ? "VOID · " : ""}
+                      {t.ot_number != null ? formatOtNumber(code, t.ot_number) : code}
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>
+                      · {n} {isVoidTicket ? "line" : "item"}{n === 1 ? "" : "s"}
+                      {" · "}
+                      {new Date(t.printed_at).toLocaleTimeString("en-IN", { timeStyle: "short" })}
+                    </span>
+                    {badge && (
+                      <span
+                        className="text-[11px] font-medium px-1.5 py-0.5 rounded-full"
+                        style={{ color: badge.color, background: badge.bg }}
+                        title={latestJob?.printer_name ? `Printer: ${latestJob.printer_name}` : undefined}
+                      >
+                        {badge.label}
+                      </span>
+                    )}
+                  </div>
+                  {latestJob?.last_error && latestJob.status !== "printed" && (
+                    <p className="text-[11px] mt-0.5" style={{ color: "var(--color-ruby)" }}>
+                      {latestJob.printer_name ? `${latestJob.printer_name}: ` : ""}
+                      {latestJob.last_error}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {allowRetry && latestJob && isRetryableJobStatus(latestJob.status) && (
+                    <button
+                      type="button"
+                      disabled={jobPending}
+                      onClick={() => handleRetryJob(latestJob.id)}
+                      className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border font-medium"
+                      style={{
+                        borderColor: "rgba(220,38,38,0.4)",
+                        color: "#dc2626",
+                        background: "rgba(239,68,68,0.06)",
+                      }}
+                    >
+                      <RotateCcw size={12} /> Retry
+                    </button>
+                  )}
+                  {canPrintTickets && canCancelQueued && latestJob && (
+                    <button
+                      type="button"
+                      disabled={jobPending}
+                      onClick={() => handleCancelJob(latestJob.id)}
+                      className="text-xs px-2 py-1 rounded-lg border"
+                      style={{ borderColor: "var(--color-hairline)", color: "var(--color-ink-mute)" }}
+                      title="Cancel queued auto-print (e.g. if printed manually)"
+                    >
+                      Cancel job
+                    </button>
+                  )}
+                  {canPrintTickets && printOverview?.autoPrintEnabled && (
+                    <button
+                      type="button"
+                      disabled={jobPending}
+                      onClick={() => handleAgentReprint(t.id)}
+                      className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border"
+                      style={{ borderColor: "var(--color-hairline)", color: "var(--color-ink)" }}
+                      title="Send reprint directly to thermal printer"
+                    >
+                      <Send size={11} /> Auto-reprint
+                    </button>
+                  )}
+                  {canPrintTickets && (
+                    <button
+                      type="button"
+                      onClick={() => openPreview(`reprint:${t.id}`)}
+                      className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border"
+                      style={{ borderColor: "var(--color-hairline)", color: "var(--color-ink-mute)" }}
+                    >
+                      <RotateCcw size={12} /> {printOverview?.autoPrintEnabled ? "Browser" : "Reprint"}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -681,20 +884,36 @@ export function SessionPrintButtons({
           paperWidthMm={paperWidthMm}
           printLabel="Print again"
         >
-          <StationTicket
-            session={session}
-            restaurant={restaurant}
-            staffName={staffName}
-            at={new Date(reprintTicket.printed_at)}
-            name={
-              workstations.find((w) => w.id === reprintTicket.workstation_id)?.name ??
-              reprintTicket.workstation_name ??
-              "General"
-            }
-            items={itemsOfTicket(reprintTicket.id)}
-            number={numberLine(codeOfTicket(reprintTicket, workstations), reprintTicket)}
-            location={issuedLocationLabel(reprintTicket, session)}
-          />
+          {reprintTicket.kind === "void" ? (
+            <VoidTicket
+              session={session}
+              restaurant={restaurant}
+              staffName={staffName}
+              at={new Date(reprintTicket.printed_at)}
+              name={
+                workstations.find((w) => w.id === reprintTicket.workstation_id)?.name ??
+                reprintTicket.workstation_name ??
+                "General"
+              }
+              lines={voidLinesOfTicket(reprintTicket.id)}
+              number={numberLine(codeOfTicket(reprintTicket, workstations), reprintTicket)}
+            />
+          ) : (
+            <StationTicket
+              session={session}
+              restaurant={restaurant}
+              staffName={staffName}
+              at={new Date(reprintTicket.printed_at)}
+              name={
+                workstations.find((w) => w.id === reprintTicket.workstation_id)?.name ??
+                reprintTicket.workstation_name ??
+                "General"
+              }
+              items={itemsOfTicket(reprintTicket.id)}
+              number={numberLine(codeOfTicket(reprintTicket, workstations), reprintTicket)}
+              location={issuedLocationLabel(reprintTicket, session)}
+            />
+          )}
         </PrintModal>
       )}
 

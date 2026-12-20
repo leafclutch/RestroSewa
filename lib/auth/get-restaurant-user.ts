@@ -6,6 +6,7 @@ export type RestaurantUserCtx = {
   id: string;
   restaurant_id: string;
   role: string;
+  display_name: string;
   permissions: string[];
   /** The restaurant's business-day boundary — see `StaffRow.dayRule`. */
   dayRule: BusinessDayRule;

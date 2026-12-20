@@ -55,6 +55,13 @@ export type RestaurantConfig = {
   membershipEnabled: boolean;
   membershipPercent: number;
   membershipAutoAccept: boolean;
+  /** Superadmin feature gate: whether automatic KOT/BOT printing is granted to this restaurant. */
+  autoKotPrintFeatureEnabled: boolean;
+  /** Automatic local-agent KOT/BOT printing toggles (effective only when feature is enabled). */
+  autoPrintEnabled: boolean;
+  autoPrintCustomerOrders: boolean;
+  autoPrintVoidTickets: boolean;
+  printJobTtlMinutes: number;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -76,11 +83,12 @@ export async function getRestaurantConfig(restaurantId: string): Promise<Restaur
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: rest } = await (service as any)
         .from("restaurants")
-        .select("name, address, contact_phone, pan_vat_number, logo_url, type, settings, qr_mode, discount_pin_hash, security_pin_hash, membership_enabled, membership_discount_percent, membership_auto_accept")
+        .select("name, address, contact_phone, pan_vat_number, logo_url, type, settings, qr_mode, discount_pin_hash, security_pin_hash, membership_enabled, membership_discount_percent, membership_auto_accept, auto_kot_print_enabled")
         .eq("id", restaurantId)
         .maybeSingle();
 
       const s = rest?.settings;
+      const autoKotPrintFeatureEnabled = rest?.auto_kot_print_enabled === true;
       return {
         name: rest?.name ?? "Restaurant",
         address: rest?.address ?? null,
@@ -102,6 +110,14 @@ export async function getRestaurantConfig(restaurantId: string): Promise<Restaur
         membershipEnabled: rest?.membership_enabled === true,
         membershipPercent: Number(rest?.membership_discount_percent ?? 10),
         membershipAutoAccept: rest?.membership_auto_accept === true,
+        autoKotPrintFeatureEnabled,
+        autoPrintEnabled: autoKotPrintFeatureEnabled && s?.auto_print_enabled === true,
+        autoPrintCustomerOrders: s?.auto_print_customer_orders !== false,
+        autoPrintVoidTickets: s?.auto_print_void_tickets !== false,
+        printJobTtlMinutes:
+          Number.isFinite(Number(s?.print_job_ttl_minutes)) && Number(s?.print_job_ttl_minutes) >= 1
+            ? Math.min(240, Math.round(Number(s?.print_job_ttl_minutes)))
+            : 30,
       } satisfies RestaurantConfig;
     },
     { revalidate: 60 }

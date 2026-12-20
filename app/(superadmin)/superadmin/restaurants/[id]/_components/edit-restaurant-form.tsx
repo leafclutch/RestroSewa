@@ -250,6 +250,34 @@ export function EditRestaurantForm({
         </label>
       </div>
 
+      {/* ── Automatic KOT Printing ── */}
+      <div className="flex flex-col gap-3 pt-3 border-t" style={{ borderColor: "var(--color-hairline)" }}>
+        <p className={labelCls} style={labelStyle}>Automatic KOT Printing</p>
+        <label className="flex items-center gap-3 cursor-pointer text-sm" style={{ color: "var(--color-ink)" }}>
+          <div className="relative">
+            <input
+              type="checkbox"
+              name="auto_kot_print_enabled"
+              value="true"
+              defaultChecked={restaurant.auto_kot_print_enabled === true}
+              className="sr-only peer"
+              onChange={() => {}}
+            />
+            <div
+              className="w-9 h-5 rounded-full peer-checked:bg-indigo-500 transition-colors"
+              style={{ background: "var(--color-hairline)" }}
+            />
+            <div className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
+          </div>
+          <span>
+            <span className="block">Automatic KOT printing enabled</span>
+            <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>
+              Allows pairing a Local Print Agent so mobile orders print KOT/BOTs automatically
+            </span>
+          </span>
+        </label>
+      </div>
+
       {/* ── Status ── */}
       <div className="flex items-center gap-3 pt-3 border-t" style={{ borderColor: "var(--color-hairline)" }}>
         <p className={labelCls} style={labelStyle}>Business Status</p>
