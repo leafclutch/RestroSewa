@@ -40,7 +40,15 @@ export async function GET(request: Request) {
   }
 
   const rootDir = path.join(process.cwd(), "print-agent");
-  const origin = new URL(request.url).origin;
+  // Behind the Coolify/Traefik proxy, request.url is the internal address
+  // (e.g. https://localhost:3000), so prefer the forwarded public host.
+  const fwdHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const fwdProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  const host = fwdHost || request.headers.get("host") || "";
+  let origin = host ? `${fwdProto}://${host}` : new URL(request.url).origin;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(origin)) {
+    origin = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") || "";
+  }
 
   try {
     const entries = AGENT_FILES.map((relPath) => {
