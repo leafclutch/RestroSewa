@@ -20,6 +20,14 @@ if (-not (Test-Path $ConfigPath)) {
 $logDir = Split-Path -Parent $ConfigPath
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
+# Re-install / re-pair: stop the old agent first. It still holds the previous
+# (now replaced) token in memory, and MultipleInstances=IgnoreNew would make
+# Start-ScheduledTask below a no-op while it is running.
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+}
+
 $action = New-ScheduledTaskAction `
   -Execute $NodePath `
   -Argument "`"$AgentEntry`" run --config `"$ConfigPath`"" `

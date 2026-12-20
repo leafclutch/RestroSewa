@@ -145,6 +145,9 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("[agent] Fatal error:", err instanceof Error ? err.message : err);
+  // Node's fetch reports network problems as a bare "fetch failed"; the real
+  // reason (DNS, refused, TLS) is in err.cause.
+  const cause = err instanceof Error && err.cause ? ` (${err.cause.code || err.cause.message || err.cause})` : "";
+  console.error("[agent] Fatal error:", (err instanceof Error ? err.message : String(err)) + cause);
   process.exit(1);
 });
