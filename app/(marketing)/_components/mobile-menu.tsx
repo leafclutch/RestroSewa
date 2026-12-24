@@ -32,7 +32,7 @@ export function MobileMenu({ links }: { links: { href: string; label: string }[]
         aria-expanded={open}
         aria-controls="mobile-menu"
         aria-label={open ? "Close menu" : "Open menu"}
-        className="flex size-9 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/10"
+        className="flex size-9 items-center justify-center rounded-full text-[var(--ink)] transition-colors hover:bg-[var(--soft-hover)]"
       >
         {open ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
       </button>
@@ -40,7 +40,7 @@ export function MobileMenu({ links }: { links: { href: string; label: string }[]
       {open && (
         <div
           id="mobile-menu"
-          className="absolute inset-x-0 top-full border-b border-white/10 bg-[#0b1230]/98 shadow-2xl shadow-black/40 backdrop-blur"
+          className="absolute inset-x-0 top-full border-b border-[var(--line)] bg-[var(--raised)] shadow-2xl shadow-black/20"
         >
           <ul className="mx-auto flex max-w-6xl flex-col px-4 py-3 sm:px-6">
             {links.map((l) => (
@@ -48,17 +48,17 @@ export function MobileMenu({ links }: { links: { href: string; label: string }[]
                 <a
                   href={l.href}
                   onClick={() => setOpen(false)}
-                  className="block rounded-lg px-3 py-3 text-[15px] text-white/85 transition-colors hover:bg-white/5 hover:text-white"
+                  className="block rounded-lg px-3 py-3 text-[15px] text-[var(--ink)] transition-colors hover:bg-[var(--soft-hover)]"
                 >
                   {l.label}
                 </a>
               </li>
             ))}
-            <li className="mt-2 border-t border-white/10 pt-3 sm:hidden">
+            <li className="mt-2 border-t border-[var(--line)] pt-3 sm:hidden">
               <Link
                 href="/login"
                 onClick={() => setOpen(false)}
-                className="block rounded-lg px-3 py-3 text-[15px] text-white/85 hover:bg-white/5 hover:text-white"
+                className="block rounded-lg px-3 py-3 text-[15px] text-[var(--ink)] hover:bg-[var(--soft-hover)]"
               >
                 Sign in
               </Link>
