@@ -19,19 +19,12 @@ export const CONTACT = {
 /** A WhatsApp chat link to the sales number with `text` already typed into the message box. */
 export const whatsappLink = (text: string) => `https://wa.me/${SALES_NUMBER}?text=${encodeURIComponent(text)}`;
 
-/** Length of the free trial offered before buying — shown in the hero, pricing, FAQ and popup. */
+/** Length of the free trial offered before buying — shown in the hero, pricing and FAQ. */
 export const TRIAL = "7-day free trial";
 
-/**
- * The campaign shown in the ribbon, popup and on the pricing cards. Set to null to end it.
- * `id` keys the popup's "dismissed" memory — give each new campaign a new id so visitors who
- * closed the previous popup still see this one.
- */
-export const OFFER: { id: string; name: string; short: string; blurb: string } | null = {
-  id: "new-year-2027",
+/** The campaign shown under the hero buttons and on the prices. Set to null to end it. */
+export const OFFER: { name: string } | null = {
   name: "New Year Offer",
-  short: "New Year offer",
-  blurb: "Start the new year with a new system for your restaurant or hotel — and save on your first year.",
 };
 
 export type Plan = {
@@ -149,8 +142,12 @@ export const FAQ: { q: string; a: string }[] = [
     a: "Staff install the HRestroSewa app on their phone from the browser — no app store needed. New QR orders, waiter calls and bill requests arrive as instant notifications, and a new table can be approved straight from the notification.",
   },
   {
+    q: "Can KOTs and BOTs print automatically?",
+    a: "Yes, on request. An order sent from any phone can print by itself on a thermal printer in the kitchen or bar. You need a Windows computer that stays on, and a USB or network (LAN) thermal printer. Ask us and we will switch it on and help you connect it. Without it, staff print tickets from the browser.",
+  },
+  {
     q: "What devices do I need?",
-    a: "Any phone, tablet, laptop or PC with a modern browser. HRestroSewa can be installed like an app on Android, iPhone and desktop. No special POS hardware is required.",
+    a: "Any phone, tablet, laptop or PC with a modern browser. HRestroSewa can be installed like an app on Android, iPhone and desktop. No special POS machine is required. To print tickets and bills you need a printer.",
   },
   {
     q: "Do you help with setup and training?",
@@ -178,17 +175,6 @@ export function planEnquiry(p: Plan): string {
   ].join("\n");
 }
 
-/** The pre-filled WhatsApp message for the popup's "Claim the offer". */
-export function offerEnquiry(): string {
-  const lines = PLANS.map((p) => `- ${p.name}: ${formatRs(OFFER ? p.offerPrice : p.listPrice)} first year, then ${formatRs(p.renewalPrice)}/yr`);
-  return [
-    `Hello HRestroSewa, I want to claim the ${OFFER?.name ?? "current offer"}.`,
-    ...lines,
-    ``,
-    `Please share the details. My restaurant/hotel name:`,
-  ].join("\n");
-}
-
 /** The pre-filled WhatsApp message for the general "Message us" button. */
 export const GENERAL_ENQUIRY = [
   "Hello HRestroSewa, I visited your website and I'd like to learn more about HRestroSewa for my business.",
@@ -198,7 +184,7 @@ export const GENERAL_ENQUIRY = [
   "Location:",
 ].join("\n");
 
-/** The pre-filled WhatsApp message for the floating "Book a demo" button. */
+/** The pre-filled WhatsApp message for the "Book a free demo" buttons. */
 export const DEMO_ENQUIRY = [
   "Hello HRestroSewa, I visited your website and I'd like to book a free demo.",
   "",
