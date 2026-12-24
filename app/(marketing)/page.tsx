@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Image, { type StaticImageData } from "next/image";
+import { getImageProps, type StaticImageData } from "next/image";
 import Link from "next/link";
-import { Check, Minus } from "lucide-react";
+import { Check, Minus, Phone } from "lucide-react";
 import { PlatformLogo, PlatformWordmark, PoweredBy } from "@/components/branding/platform-logo";
 import { RestaurantLogo } from "@/components/branding/restaurant-logo";
 import { getLiveCustomers, type LiveCustomer } from "@/lib/marketing/customers";
@@ -9,17 +9,26 @@ import { COMPARISON, CONTACT, FAQ, OFFER, PLANS, SITE_URL, THEME_KEY, formatRs, 
 import st from "./landing.module.css";
 import { MobileMenu } from "./_components/mobile-menu";
 import { ThemeToggle } from "./_components/theme-toggle";
-// Captures of the real app in both of its themes, filled with sample data.
+// Captures of the real app in both of its themes, filled with sample data. The `-phone` ones are the
+// app at phone width, shown to phone visitors in place of a shrunken desktop.
 import orderDark from "./_shots/order.webp";
 import orderLight from "./_shots/order-light.webp";
+import orderPhoneDark from "./_shots/order-phone.webp";
+import orderPhoneLight from "./_shots/order-phone-light.webp";
 import guestDark from "./_shots/guest.webp";
 import guestLight from "./_shots/guest-light.webp";
 import queueDark from "./_shots/queue.webp";
 import queueLight from "./_shots/queue-light.webp";
+import queuePhoneDark from "./_shots/queue-phone.webp";
+import queuePhoneLight from "./_shots/queue-phone-light.webp";
 import roomsDark from "./_shots/rooms.webp";
 import roomsLight from "./_shots/rooms-light.webp";
+import roomsPhoneDark from "./_shots/rooms-phone.webp";
+import roomsPhoneLight from "./_shots/rooms-phone-light.webp";
 import salesDark from "./_shots/sales.webp";
 import salesLight from "./_shots/sales-light.webp";
+import salesPhoneDark from "./_shots/sales-phone.webp";
+import salesPhoneLight from "./_shots/sales-phone-light.webp";
 
 // Static, re-rendered at most hourly — so the customer list picks up new paying restaurants
 // without a database round-trip on every visit.
@@ -167,6 +176,7 @@ export default async function LandingPage() {
         <Contact />
       </main>
       <Footer />
+      <PhoneDock />
     </div>
   );
 }
@@ -180,14 +190,30 @@ function WhatsAppGlyph({ className = "" }: { className?: string }) {
   );
 }
 
+type Capture = { dark: StaticImageData; light: StaticImageData };
+type ShotProps = Capture & { alt: string; sizes: string; phone?: Capture; eager?: boolean };
+
 /** One screen, captured in both themes; CSS shows the one that matches the page. The hidden one is
- * lazy, so it is only downloaded if the visitor switches. */
-function Shot({ dark, light, alt, sizes, priority }: { dark: StaticImageData; light: StaticImageData; alt: string; sizes: string; priority?: boolean }) {
+ * lazy, so it is only downloaded if the visitor switches. Phones get their own capture through
+ * <picture>, so they never download the desktop one. */
+function Shot({ dark, light, alt, sizes, phone, eager }: ShotProps) {
   return (
     <>
-      <Image src={dark} alt={alt} sizes={sizes} priority={priority} className={st.onDark} />
-      <Image src={light} alt={alt} sizes={sizes} className={st.onLight} />
+      <ThemedShot src={dark} phone={phone?.dark} alt={alt} sizes={sizes} eager={eager} className={st.onDark} />
+      <ThemedShot src={light} phone={phone?.light} alt={alt} sizes={sizes} className={st.onLight} />
     </>
+  );
+}
+
+function ThemedShot({ src, phone, alt, sizes, eager, className }: { src: StaticImageData; phone?: StaticImageData; alt: string; sizes: string; eager?: boolean; className: string }) {
+  const { props } = getImageProps({ src, alt, sizes, loading: eager ? "eager" : "lazy", fetchPriority: eager ? "high" : undefined });
+  const small = phone && getImageProps({ src: phone, alt, sizes: "92vw" }).props;
+  return (
+    <picture className={className}>
+      {small && <source media="(max-width: 700px)" srcSet={small.srcSet} sizes={small.sizes} width={small.width} height={small.height} />}
+      {/* eslint-disable-next-line jsx-a11y/alt-text -- alt is in props */}
+      <img {...props} />
+    </picture>
   );
 }
 
@@ -196,6 +222,18 @@ function DemoButton() {
     <a href={whatsappLink(DEMO_ENQUIRY)} target="_blank" rel="noopener noreferrer" className={`${st.btn} ${st.btnGreen}`}>
       <WhatsAppGlyph className="size-[18px]" /> Book a free demo
     </a>
+  );
+}
+
+/** Phones only: the two ways to reach us, within thumb reach once the hero buttons scroll away. */
+function PhoneDock() {
+  return (
+    <div className={st.dock}>
+      <DemoButton />
+      <a href={CONTACT.phoneHref} aria-label={`Call ${CONTACT.phoneDisplay}`} className={`${st.btn} ${st.btnQuiet}`}>
+        <Phone size={20} strokeWidth={1.75} aria-hidden />
+      </a>
+    </div>
   );
 }
 
@@ -252,33 +290,42 @@ function Hero() {
           <Shot
             dark={orderDark}
             light={orderLight}
-            alt="HRestroSewa order screen: Table 4's order and bill on the left, the menu in the middle, all tables on the right"
-            priority
-            sizes="(max-width: 700px) 760px, (max-width: 1240px) 92vw, 1140px"
+            alt="HRestroSewa order screen showing Table 4's order and running bill"
+            eager
+            phone={{ dark: orderPhoneDark, light: orderPhoneLight }}
+            sizes="(max-width: 1240px) 92vw, 1140px"
           />
         </div>
         <div className={`${st.phone} ${st.heroPhone}`}>
-          <Shot dark={guestDark} light={guestLight} alt="The guest's QR menu on a phone" priority sizes="250px" />
+          <Shot dark={guestDark} light={guestLight} alt="The guest's QR menu on a phone" eager sizes="250px" />
         </div>
       </div>
     </section>
   );
 }
 
-/** Paying customers. Free (test) accounts never appear. */
+/**
+ * Paying customers, drifting past in an endless loop. Free (test) accounts never appear.
+ * The list is repeated until it is wide enough to fill the row, then doubled so the loop has no
+ * seam. Only the first pass is announced to screen readers and shown when motion is off.
+ */
 function Customers({ customers }: { customers: LiveCustomer[] }) {
   if (customers.length === 0) return null;
+  const shown = customers.slice(0, 20);
+  const half = Array.from({ length: Math.ceil(12 / shown.length) }, () => shown).flat();
   return (
     <section aria-labelledby="customers-title" className={`${st.wrap} ${st.customers}`}>
       <h2 id="customers-title">In service at</h2>
-      <ul>
-        {customers.slice(0, 10).map((c, i) => (
-          <li key={i}>
-            <RestaurantLogo name={c.name} logoUrl={c.logoUrl} size={32} />
-            {c.name}
-          </li>
-        ))}
-      </ul>
+      <div className={st.loop}>
+        <ul style={{ animationDuration: `${half.length * 4}s` }}>
+          {[...half, ...half].map((c, i) => (
+            <li key={i} aria-hidden={i >= shown.length || undefined}>
+              <RestaurantLogo name={c.name} logoUrl={c.logoUrl} size={36} />
+              {c.name}
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -292,7 +339,7 @@ function Orders() {
           <p>An order taken on any phone reaches the kitchen, the bar and the counter in the same moment.</p>
         </div>
         <div className={`${st.shot} ${st.amber}`}>
-          <Shot dark={queueDark} light={queueLight} alt="Live order queue with three tables and one room waiting" sizes="(max-width: 700px) 900px, 1180px" />
+          <Shot dark={queueDark} light={queueLight} phone={{ dark: queuePhoneDark, light: queuePhoneLight }} alt="Live order queue with tables waiting for their food and drinks" sizes="(max-width: 1240px) 94vw, 1180px" />
         </div>
         <dl className={st.points}>
           {ORDER_POINTS.map((p) => (
@@ -341,7 +388,7 @@ function Hotels() {
           </p>
         </div>
         <div className={`${st.shot} ${st.teal}`}>
-          <Shot dark={roomsDark} light={roomsLight} alt="Rooms overview with guests, nights stayed and current bills" sizes="(max-width: 700px) 900px, 1180px" />
+          <Shot dark={roomsDark} light={roomsLight} phone={{ dark: roomsPhoneDark, light: roomsPhoneLight }} alt="Rooms overview with guests, nights stayed and current bills" sizes="(max-width: 1240px) 94vw, 1180px" />
         </div>
       </div>
     </section>
@@ -361,7 +408,7 @@ function Reports() {
             </p>
           </div>
           <div className={`${st.shot} ${st.green} ${st.reportShot}`}>
-            <Shot dark={salesDark} light={salesLight} alt="Sales report for today with totals and payment methods" sizes="(max-width: 700px) 900px, 1000px" />
+            <Shot dark={salesDark} light={salesLight} phone={{ dark: salesPhoneDark, light: salesPhoneLight }} alt="Sales report for today with totals and payment methods" sizes="1000px" />
           </div>
         </div>
         <dl className={`${st.points} ${st.office}`}>
