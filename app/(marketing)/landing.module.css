@@ -93,6 +93,12 @@ html:has(.root[data-theme="light"]) {
 .root ::selection {
   background: color-mix(in srgb, var(--accent) 32%, transparent);
 }
+.root picture {
+  display: block;
+}
+.dock {
+  display: none;
+}
 .root .onLight,
 .root[data-theme="light"] .onDark {
   display: none;
@@ -359,46 +365,66 @@ html:has(.root[data-theme="light"]) {
     transform: translateY(70px);
   }
 }
-@media (max-width: 700px) {
-  /* A whole desktop screen is unreadable at this width: show it large and let it leave the frame. */
-  .laptop {
-    width: 700px;
-  }
-  .heroPhone {
-    right: 0;
-    bottom: -22%;
-    width: 180px;
-  }
-  .stage {
-    margin-bottom: 90px;
-  }
-}
-
 /* --- Customers ------------------------------------------------------------------------------- */
 .customers {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 18px 40px;
+  gap: 40px;
   padding-top: clamp(110px, 12vw, 170px);
-  color: var(--body);
 }
 .root .customers h2 {
+  flex: none;
   color: var(--mute);
   font-size: 16px;
   font-weight: 400;
   letter-spacing: 0;
 }
-.customers ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px 36px;
+.loop {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
 }
-.customers li {
+.loop ul {
+  display: flex;
+  width: max-content;
+  padding-block: 6px;
+}
+.loop li {
   display: flex;
   align-items: center;
   gap: 12px;
+  /* Spacing sits on the item, not in a gap, so half the row is exactly one pass of the loop. */
+  padding-right: 52px;
+  font-size: 18px;
   font-weight: 500;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loop ul {
+    animation: drift linear infinite;
+  }
+  .loop:hover ul,
+  .loop:active ul {
+    animation-play-state: paused;
+  }
+}
+@keyframes drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loop {
+    mask-image: none;
+  }
+  .loop ul {
+    flex-wrap: wrap;
+    width: auto;
+  }
+  .loop li[aria-hidden] {
+    display: none;
+  }
 }
 
 /* --- Captures -------------------------------------------------------------------------------- */
@@ -435,12 +461,6 @@ html:has(.root[data-theme="light"]) {
 .green {
   --outline: #86efac;
   --glow: 118, 211, 139;
-}
-@media (max-width: 700px) {
-  .shot img {
-    width: 860px;
-    max-width: none;
-  }
 }
 .root[data-theme="light"] .amber {
   --outline: #b45309;
@@ -833,5 +853,202 @@ html:has(.root[data-theme="light"]) {
   .btn,
   .faq summary span {
     transition: none;
+  }
+}
+
+/* --- Phones ----------------------------------------------------------------------------------
+ * Phone visitors see the app as it looks on a phone, not a desktop screen cut in half. */
+@media (max-width: 700px) {
+  .root {
+    font-size: 16px;
+  }
+  .section {
+    padding-top: 96px;
+    scroll-margin-top: 0;
+  }
+  .root h2 {
+    font-size: 35px;
+  }
+  .intro p,
+  .heroText > p,
+  .contact p {
+    margin-top: 16px;
+    font-size: 17px;
+    line-height: 1.55;
+  }
+
+  /* Hero: two phones, the waiter's in front and the guest's behind it. */
+  .hero {
+    padding-top: 36px;
+  }
+  .heroText .actions,
+  .contact .actions {
+    width: 100%;
+    max-width: 420px;
+  }
+  .heroText .btn,
+  .contact .btn {
+    flex: 1 1 100%;
+    min-height: 54px;
+  }
+  .stage {
+    width: min(86vw, 400px);
+    margin-top: 44px;
+  }
+  .laptop {
+    z-index: 1;
+    width: 66%;
+    padding: 6px;
+    border-radius: 34px;
+    background: var(--phone);
+  }
+  .laptop img {
+    border-radius: 28px;
+  }
+  .heroPhone {
+    right: 0;
+    bottom: auto;
+    top: 13%;
+    width: 52%;
+    min-width: 0;
+    padding: 5px;
+    border-radius: 28px;
+  }
+  .heroPhone img {
+    border-radius: 23px;
+  }
+
+  .customers {
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 72px;
+    padding-inline: 0;
+  }
+  .loop {
+    flex: none;
+    width: 100%;
+  }
+  .loop li {
+    padding-right: 36px;
+    font-size: 17px;
+  }
+
+  /* Each capture is the top of a longer list, so it fades out. */
+  .shot {
+    margin-top: 32px;
+  }
+  .shot img {
+    border-bottom: 0;
+    border-radius: 26px 26px 0 0;
+    box-shadow: none;
+    mask-image: linear-gradient(#000 74%, transparent);
+  }
+  .guestStage .phone {
+    width: min(290px, 78vw);
+  }
+  .guestGrid {
+    gap: 40px;
+  }
+  /* Words first, then the picture, like every other section. */
+  .guestStage {
+    order: 1;
+  }
+
+  .points {
+    gap: 0;
+    margin-top: 20px;
+  }
+  .points > div {
+    padding-block: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .points > div:last-child {
+    border-bottom: 0;
+  }
+  .points dt {
+    font-size: 18px;
+  }
+  .points dd {
+    margin-top: 2px;
+  }
+  .office {
+    margin-top: 28px;
+  }
+
+  .plans {
+    gap: 18px;
+    margin-top: 36px;
+  }
+  .plans article {
+    border-radius: 28px;
+  }
+  .price {
+    margin-top: 24px;
+    font-size: 52px;
+  }
+  .terms {
+    margin-block: 12px 26px;
+  }
+  .plans .btn {
+    width: 100%;
+    min-height: 54px;
+  }
+  .compare {
+    border-radius: 28px;
+    font-size: 15px;
+  }
+
+  /* The dock right below already offers the demo. */
+  .contact .btnGreen {
+    display: none;
+  }
+  .contact {
+    margin-top: 64px;
+    padding-block: 90px;
+  }
+  .footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    /* Room for the dock. */
+    padding-bottom: calc(110px + env(safe-area-inset-bottom));
+  }
+  .footer nav {
+    gap: 0 24px;
+  }
+  .footer nav a {
+    padding-block: 9px;
+  }
+
+  .dock {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 25;
+    display: flex;
+    gap: 10px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--header);
+    box-shadow: 0 -1px 0 var(--line);
+    backdrop-filter: blur(18px) saturate(1.4);
+  }
+  .dock .btn:first-child {
+    flex: 1;
+  }
+  .dock .btn:last-child {
+    width: 54px;
+    padding: 0;
+  }
+  @supports (animation-timeline: scroll()) {
+    .dock {
+      animation: dock linear both;
+      animation-timeline: scroll(root);
+      animation-range: 380px 480px;
+    }
+  }
+}
+@keyframes dock {
+  from {
+    visibility: hidden;
+    transform: translateY(100%);
   }
 }
