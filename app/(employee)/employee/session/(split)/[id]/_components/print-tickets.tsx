@@ -12,8 +12,9 @@ import {
   type SessionPrintJobSummary,
   type SessionPrintOverview,
 } from "@/app/actions/printers";
+import { frozenLocation } from "@/lib/printing/issued-ticket";
 import { useRealtime } from "@/lib/realtime/use-realtime";
-import { isRetryableJobStatus, type PrintJobStatus } from "@/lib/printing/ticket-payload";
+import { isRetryableJobStatus, joinWaiters, type PrintJobStatus } from "@/lib/printing/ticket-payload";
 import { AlertTriangle, Printer, Receipt, RotateCcw, Ban, Send } from "lucide-react";
 import {
   PrintModal,
@@ -40,6 +41,16 @@ export type PrintStation = {
   display_color?: string | null;
 };
 
+/** The parts of a session a ticket prints. Admin → Reports → OTs prints without a whole one. */
+export type TicketSession = Pick<
+  SessionDetail,
+  "type" | "table_number" | "room_number" | "customer_name" | "customer_phone" | "waiterByOrderId"
+>;
+export type TicketItem = Pick<
+  OrderItemRow,
+  "id" | "item_name" | "item_price" | "quantity" | "notes" | "is_custom" | "order_id"
+>;
+
 // A resolved docket: one station (real or the "unassigned" fallback) and the items for
 // it that have NOT yet been sent. `items` is therefore what the NEXT ticket would carry.
 type Docket = { key: string; name: string; code: string; color: string | null; items: OrderItemRow[] };
@@ -54,7 +65,7 @@ const NO_STATION = "__none";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-function locationLabel(session: SessionDetail): string {
+function locationLabel(session: TicketSession): string {
   if (session.table_number) return `Table ${session.table_number}`;
   if (session.room_number) return `Room ${session.room_number}`;
   if (session.type === "walk_in") return "Walk-in";
@@ -71,9 +82,7 @@ function locationLabel(session: SessionDetail): string {
  */
 function issuedLocationLabel(ticket: OrderTicketRow, session: SessionDetail): string {
   if (!ticket.location_label) return locationLabel(session);
-  // A transfer is always same-kind (table→table, room→room), so the session's kind still
-  // tells us how to word the frozen label.
-  return session.room_id ? `Room ${ticket.location_label}` : `Table ${ticket.location_label}`;
+  return frozenLocation(ticket.location_label, !!session.room_id, session.movedTableLabels);
 }
 
 // The order's ONE sequential number — the same on the KOT, the BOT, every other
@@ -108,10 +117,10 @@ function resolveOrderNumber(
  * A ticket about to be PRINTED must say what the kitchen has to make right now —
  * `active_quantity`, net of anything cancelled before it went out. A REPRINT of an
  * already-issued ticket must say what that paper said when it was handed over, which
- * is the ordered `quantity`, even if the food was cancelled afterwards.
+ * is `printed_quantity`, even if the food was cancelled afterwards.
  *
- * So the about-to-print path normalises here, once, when the docket is built; the
- * reprint path passes its items through untouched. Do not branch on this inside the
+ * So the about-to-print path normalises here, once, when the docket is built, and the
+ * reprint path in `itemsOfTicket`. Do not branch on this inside the
  * renderer — that is how the two meanings get swapped by a later edit.
  */
 const toActive = (it: OrderItemRow): OrderItemRow => ({
@@ -169,8 +178,11 @@ function codeOfTicket(t: OrderTicketRow, stations: PrintStation[]): string {
 }
 
 // ── One production docket — a single workstation's items, no pricing ────────────
+//
+// The print agent draws this same layout in print-agent/src/ticket-image.mjs so an
+// auto-printed KOT matches this one. Change both together (and VoidTicket likewise).
 
-function StationTicket({
+export function StationTicket({
   session,
   restaurant,
   staffName,
@@ -180,19 +192,21 @@ function StationTicket({
   number,
   location,
 }: {
-  session: SessionDetail;
+  session: TicketSession;
   restaurant: RestaurantInfo;
   staffName: string;
   at: Date;
   /** Station name for the header ("KITCHEN ORDER TICKET"). */
   name: string;
-  items: OrderItemRow[];
+  items: TicketItem[];
   /** The number line. Rendered as-is so the caller decides pending vs issued. */
   number: { label: string; value: string };
   /** Where the paper is for. Defaults to where the session is NOW; a reprint passes the
    *  label frozen on the ticket, so an old KOT keeps saying the table it was cooked for. */
   location?: string;
 }) {
+  // Read before merging: one merged row can hold two waiters' rounds.
+  const waiter = joinWaiters(items.map((it) => session.waiterByOrderId[it.order_id]));
   // The same dish from several order rounds prints as ONE row ("3 × Momo"). A line
   // with a different note stays its own row — the kitchen has to see "no onion".
   items = mergeLines(items, (it) => `${billLineKey(it)}\u0000${it.notes ?? ""}`);
@@ -244,6 +258,12 @@ function StationTicket({
       <div style={{ textAlign: "center", fontSize: 11 }}>
         Total items: {items.reduce((s, i) => s + i.quantity, 0)}
       </div>
+      {waiter && (
+        <>
+          <Divider />
+          <div style={{ fontWeight: 700 }}>Waiter: {waiter}</div>
+        </>
+      )}
     </>
   );
 }
@@ -257,7 +277,7 @@ function StationTicket({
  * The wording is imperative ("CANCEL 1 ×") because a cook glancing at a rail needs
  * to be told what to do, not shown a diff.
  */
-function VoidTicket({
+export function VoidTicket({
   session,
   restaurant,
   staffName,
@@ -265,14 +285,17 @@ function VoidTicket({
   name,
   lines,
   number,
+  location,
 }: {
-  session: SessionDetail;
+  session: TicketSession;
   restaurant: RestaurantInfo;
   staffName: string;
   at: Date;
   name: string;
   lines: VoidTicketLine[];
   number: { label: string; value: string };
+  /** Where the paper went, when that is not where the session is now. */
+  location?: string;
 }) {
   return (
     <>
@@ -287,7 +310,7 @@ function VoidTicket({
       </div>
       <Divider />
       <div style={{ textAlign: "center", fontWeight: 700, fontSize: 20, margin: "2px 0 6px" }}>
-        {locationLabel(session)}
+        {location ?? locationLabel(session)}
       </div>
       <Line label={number.label} value={number.value} />
       <Line label="Date" value={at.toLocaleDateString("en-IN", { dateStyle: "medium" })} />
@@ -561,7 +584,10 @@ export function SessionPrintButtons({
   // ⚠️ Reads `allItems`, not `items`. An item keeps its ticket for life, so a ticket
   // whose food was cancelled afterwards still has to reprint as the kitchen was
   // handed it — reading the live list made those tickets reprint as "No items."
-  const itemsOfTicket = (id: string) => session.allItems.filter((i) => i.ticket_id === id);
+  const itemsOfTicket = (id: string) => 
+    session.allItems
+      .filter((i) => i.ticket_id === id)
+      .map((i) => ({ ...i, quantity: i.printed_quantity ?? i.quantity }));
   const voidLinesOfTicket = (id: string) => session.voidLinesByTicketId?.[id] ?? [];
   const reprintTicket = openKey?.startsWith("reprint:")
     ? session.tickets.find((t) => t.id === openKey.slice("reprint:".length)) ?? null
@@ -897,6 +923,7 @@ export function SessionPrintButtons({
               }
               lines={voidLinesOfTicket(reprintTicket.id)}
               number={numberLine(codeOfTicket(reprintTicket, workstations), reprintTicket)}
+              location={issuedLocationLabel(reprintTicket, session)}
             />
           ) : (
             <StationTicket

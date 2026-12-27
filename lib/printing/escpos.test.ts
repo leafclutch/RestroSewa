@@ -6,6 +6,8 @@ import {
   resolvePayloadNumberLine,
   isAgentOnline,
   sanitizeAscii,
+  joinWaiters,
+  orderTakenBy,
   type PrintTicketPayload,
 } from "./ticket-payload.ts";
 import { renderEscPosTicket, renderPlainTextPreview, wrapText } from "./escpos.ts";
@@ -148,8 +150,30 @@ test("standalone print-agent escpos.mjs matches lib/printing/escpos.ts byte-for-
     samplePayload(),
     samplePayload({ kind: "void", ot_number: 43, printer: { ...samplePayload().printer, paper_width_mm: 58, copies: 2 } }),
     samplePayload({ kind: "test", items: [] }),
+    samplePayload({ waiter_name: "Aarav, QR Order" }),
+    samplePayload({ ot_number: null, bill_number: null, session_id: "abcdef12-0000" }),
   ];
   for (const c of cases) {
     assert.deepEqual(Array.from(renderAgentEscPos(c)), Array.from(renderEscPosTicket(c)));
   }
+});
+
+test("the ticket ends with who took the order", () => {
+  assert.match(renderPlainTextPreview(samplePayload({ waiter_name: "Aarav" })), /Total items: 5\n-+\nWaiter: Aarav$/);
+  assert.doesNotMatch(renderPlainTextPreview(samplePayload()), /Waiter/);
+});
+
+test("waiter names come from the orders, with guest orders shown as QR Order", () => {
+  const staff = { via_qr: false, restaurant_users: { display_name: "Aarav" } };
+  const guest = { via_qr: true, restaurant_users: null };
+  const deleted = { via_qr: false, restaurant_users: null };
+  assert.equal(joinWaiters([staff, guest, staff, deleted].map(orderTakenBy)), "Aarav, QR Order");
+  assert.equal(joinWaiters([deleted].map(orderTakenBy)), null);
+});
+
+test("without OT or bill numbering the number matches the browser ticket's", () => {
+  assert.deepEqual(
+    resolvePayloadNumberLine(samplePayload({ ot_number: null, bill_number: null, session_id: "abcdef12-0000" })),
+    { label: "KOT No", value: "KOT-ABCDEF12-171500" }
+  );
 });

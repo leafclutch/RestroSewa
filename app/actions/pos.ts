@@ -32,6 +32,8 @@ import {
   loadOrderContext,
   captureStations,
 } from "@/lib/notify";
+import { orderTakenBy } from "@/lib/printing/ticket-payload";
+import { cancelledBeforePrint, tableLabelsBySession } from "@/lib/printing/issued-ticket";
 import {
   enqueueAutoPrintForOrder,
   enqueueAutoVoidForCancellations,
@@ -106,6 +108,11 @@ export type OrderItemRow = {
    * of what the kitchen was actually handed.
    */
   ticket_id: string | null;
+  /**
+   * How many units its ticket said: `quantity` less any cancelled before it was printed.
+   * Set by getSessionDetail for a ticketed item; what a reprint shows.
+   */
+  printed_quantity?: number;
 };
 
 /** One generated Order Ticket — a batch of items sent to one station at one moment. */
@@ -172,6 +179,8 @@ export type SessionDetail = {
   /** Every Order Ticket generated for this session so far, oldest first — the reprint
    *  history. A station appears once per print, not once per session. */
   tickets: OrderTicketRow[];
+  /** Which frozen `location_label`s are TABLE numbers, on a room session a table moved into. */
+  movedTableLabels: string[];
   /** Void cancellation lines keyed by void ticket id, for accurate void reprints. */
   voidLinesByTicketId?: Record<string, VoidTicketLine[]>;
   /** Every table shift / room move this session has been through, oldest first. */
@@ -190,6 +199,8 @@ export type SessionDetail = {
    * ⚠️ Never total money from this. Use `items` and `active_quantity`.
    */
   allItems: OrderItemRow[];
+  /** Who took each order ("QR Order" for a guest), by order id. Printed on the KOT/BOT. */
+  waiterByOrderId: Record<string, string | null>;
   total: number;
 };
 
@@ -887,11 +898,12 @@ export async function getSessionDetail(
           `id, type, status, opened_at, customer_pin, table_id, room_id, room_stay_id,
            walk_in_no, customer_name, customer_phone, customer_address, bill_number,
            restaurant_tables ( number ), rooms ( number ),
-           session_orders ( id,
+           session_orders ( id, via_qr, restaurant_users ( display_name ),
              session_order_items ( id, item_name, item_price, workstation_id,
                workstation_name, quantity, cancelled_quantity, served_quantity,
                active_quantity, item_status, notes, created_at, order_id,
-               ticket_id, is_custom, cancelled_at ) )`
+               ticket_id, is_custom, cancelled_at,
+               session_order_item_cancellations ( qty, cancelled_at ) ) )`
         )
         .eq("id", sessionId)
         .maybeSingle()
@@ -920,14 +932,32 @@ export async function getSessionDetail(
   const session = sessionRes.data;
   if (!session) return null;
 
+  const tickets = ((ticketsRes.data ?? []) as OrderTicketRow[]);
+  const printedAt = new Map(tickets.map((t) => [t.id, t.printed_at]));
+  type FetchedItem = OrderItemRow & {
+    session_order_item_cancellations?: { qty: number; cancelled_at: string }[];
+  };
+
   // Flatten orders → items. The embed orders items WITHIN each order, so the result is
   // order-1's items then order-2's — not chronological across the session, which is what
   // the screen shows and what the old global `.order("created_at")` produced. Sorting
   // here restores it; do not rely on the embed for cross-parent ordering.
   const allItems: OrderItemRow[] = (
-    ((session.session_orders ?? []) as { session_order_items?: OrderItemRow[] }[])
+    ((session.session_orders ?? []) as { session_order_items?: FetchedItem[] }[])
       .flatMap((o) => o.session_order_items ?? [])
-  ).sort(byCreatedThenId);
+  )
+    .map(({ session_order_item_cancellations: cancellations, ...item }) => {
+      const at = item.ticket_id ? printedAt.get(item.ticket_id) : undefined;
+      return at
+        ? { ...item, printed_quantity: Number(item.quantity) - cancelledBeforePrint(cancellations, at) }
+        : item;
+    })
+    .sort(byCreatedThenId);
+
+  const waiterByOrderId: Record<string, string | null> = {};
+  for (const o of (session.session_orders ?? []) as ({ id: string } & Parameters<typeof orderTakenBy>[0])[]) {
+    waiterByOrderId[o.id] = orderTakenBy(o);
+  }
 
   // What the screen and the bill work from: everything still live, INCLUDING lines
   // that are only partly cancelled (their `cancelled_at` is null until the last unit
@@ -941,7 +971,10 @@ export async function getSessionDetail(
     0
   );
 
-  const tickets = ((ticketsRes.data ?? []) as OrderTicketRow[]);
+  const movedTableLabels =
+    session.room_id && tickets.some((t) => t.location_label)
+      ? [...((await tableLabelsBySession(service, [sessionId])).get(sessionId) ?? [])]
+      : [];
   const voidTicketIds = tickets.filter((t) => t.kind === "void").map((t) => t.id);
   const voidLinesByTicketId: Record<string, VoidTicketLine[]> = {};
   if (voidTicketIds.length > 0) {
@@ -1012,10 +1045,12 @@ export async function getSessionDetail(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     bill_number: (session as any).bill_number ?? null,
     tickets,
+    movedTableLabels,
     voidLinesByTicketId,
     transfers,
     items,
     allItems,
+    waiterByOrderId,
     total,
   };
 }

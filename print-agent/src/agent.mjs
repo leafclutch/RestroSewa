@@ -6,10 +6,21 @@ import { discoverWindowsPrinters } from "./drivers/windows-spooler.mjs";
 import { probeNetworkPrinter } from "./drivers/network-escpos.mjs";
 import { dispatchPrintPayload } from "./drivers/dispatcher.mjs";
 
-export const AGENT_VERSION = "1.0.0";
+export const AGENT_VERSION = "1.1.0";
 
 const SAFETY_POLL_MS = 25_000;
 const HEARTBEAT_MS = 30_000;
+
+/** Hold back a single bad check so a momentary blip never reaches the dashboard:
+ *  a fault is reported from the second consecutive bad check, recovery at once. */
+export function createStatusDebouncer() {
+  const badChecks = new Map();
+  return (printerId, status) => {
+    const count = status === "online" ? 0 : (badChecks.get(printerId) ?? 0) + 1;
+    badChecks.set(printerId, count);
+    return count !== 1;
+  };
+}
 
 function osSummary() {
   return `${os.platform()} ${os.release()} (${os.arch()})`;
@@ -74,6 +85,7 @@ export async function runAgent(opts = {}) {
   let draining = false;
   let drainRequested = false;
   let configuredPrinters = [];
+  const shouldReportStatus = createStatusDebouncer();
 
   const stop = (reason) => {
     if (stopped) return;
@@ -227,8 +239,11 @@ export async function runAgent(opts = {}) {
             printerStatuses.push({
               printer_id: pr.id,
               status: found.status,
-              error: found.status === "online" ? null : `Printer status: ${found.status}`,
+              error: found.error,
             });
+            if (found.status !== "online") {
+              console.warn(`[agent] Printer "${found.name}" ${found.status}: ${found.error} (${found.raw})`);
+            }
           }
         }
       }
@@ -241,7 +256,7 @@ export async function runAgent(opts = {}) {
           hostname: os.hostname(),
           os_info: osSummary(),
           discovered_printers: discovered,
-          printer_statuses: printerStatuses,
+          printer_statuses: printerStatuses.filter((s) => shouldReportStatus(s.printer_id, s.status)),
         }),
       });
 

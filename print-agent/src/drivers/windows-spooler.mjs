@@ -6,12 +6,29 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-function mapWinPrinterStatus(workOffline, printerStatus) {
-  if (workOffline) return "offline";
-  if (printerStatus === 3 || printerStatus === 4 || printerStatus === 5) return "online";
-  if (printerStatus === 6 || printerStatus === 7) return "offline";
-  if (printerStatus === 1) return "error";
-  return "online";
+// Win32_Printer.PrinterState carries the spooler's PRINTER_STATUS_* bit flags.
+// Specific faults come first so they win over the generic error flag.
+const STATE_OFFLINE = 0x80;
+const STATE_FAULTS = [
+  [0x10, "Printer is out of paper"],
+  [0x8, "Paper jam"],
+  [0x400000, "Printer cover is open"],
+  [0x40, "Paper problem"],
+  [0x100000, "Printer needs attention"],
+  [0x1000, "Printer is not available"],
+  [0x1, "Printer is paused in Windows"],
+  [0x2, "Windows reports a printing error. Check the cable and power, then the Windows print queue for a stuck ticket"],
+];
+
+/** PrinterStatus 1 only means "Other"; the actual reason is in PrinterState. */
+export function mapWinPrinterHealth(p) {
+  const code = Number(p.PrinterStatus ?? 0);
+  const state = Number(p.PrinterState ?? 0);
+  if (p.WorkOffline || state & STATE_OFFLINE || code === 6 || code === 7) {
+    return { status: "offline", error: "Windows reports the printer as offline" };
+  }
+  const fault = STATE_FAULTS.find(([flag]) => state & flag);
+  return fault ? { status: "error", error: fault[1] } : { status: "online", error: null };
 }
 
 export async function discoverWindowsPrinters() {
@@ -20,7 +37,7 @@ export async function discoverWindowsPrinters() {
   const psScript = [
     "$ErrorActionPreference = 'Stop'",
     "try {",
-    "  $printers = Get-CimInstance -ClassName Win32_Printer | Select-Object Name, Default, WorkOffline, PrinterStatus",
+    "  $printers = Get-CimInstance -ClassName Win32_Printer | Select-Object Name, Default, WorkOffline, PrinterStatus, PrinterState",
     "  if ($null -eq $printers) { '[]' } else { @($printers) | ConvertTo-Json -Compress }",
     "} catch {",
     "  Add-Type -AssemblyName System.Drawing",
@@ -47,7 +64,8 @@ export async function discoverWindowsPrinters() {
       .map((p) => ({
         name: String(p.Name).trim(),
         is_default: Boolean(p.Default),
-        status: mapWinPrinterStatus(Boolean(p.WorkOffline), Number(p.PrinterStatus ?? 0)),
+        ...mapWinPrinterHealth(p),
+        raw: `PrinterStatus=${p.PrinterStatus} PrinterState=${p.PrinterState ?? "n/a"}`,
       }));
   } catch (err) {
     console.warn("[windows-spooler] printer discovery failed:", err instanceof Error ? err.message : err);
