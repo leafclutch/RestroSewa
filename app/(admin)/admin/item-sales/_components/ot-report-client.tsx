@@ -130,6 +130,34 @@ function OtPrint({ row, restaurant, onClose }: { row: OtRow; restaurant: OtRepor
   );
 }
 
+/** Loads today's OTs when the tab is first opened, so Item Sales itself stays as quick as before. */
+export function OtReportSection() {
+  const [initial, setInitial] = useState<OtReport | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    setFailed(false);
+    getOtReport({ period: "today" }).then(setInitial, () => setFailed(true));
+  }, []);
+  useEffect(load, [load]);
+
+  if (initial) return <OtReportClient initial={initial} />;
+  return (
+    <p className="text-sm py-12 text-center" style={{ color: "var(--color-ink-mute)" }} role="status">
+      {failed ? (
+        <>
+          Could not load OTs.{" "}
+          <button type="button" onClick={load} className="underline" style={{ color: "var(--color-ink)" }}>
+            Try again
+          </button>
+        </>
+      ) : (
+        "Loading OTs…"
+      )}
+    </p>
+  );
+}
+
 export function OtReportClient({ initial }: { initial: OtReport }) {
   const [report, setReport] = useState(initial);
   const [filters, setFilters] = useState<OtFilters>({ period: "today" });

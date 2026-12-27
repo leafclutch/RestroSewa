@@ -6,6 +6,7 @@ import { getItemSalesReport } from "@/app/actions/item-sales";
 import type { ItemSalesPeriod, ItemSalesReport, ItemSalesRow } from "@/app/actions/item-sales";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { useCurrency } from "@/components/currency-provider";
+import { OtReportSection } from "./ot-report-client";
 
 // `short` is what a phone shows, so all five fit on one row without scrolling.
 const PERIODS: { key: Exclude<ItemSalesPeriod, "day">; label: string; short: string }[] = [
@@ -15,6 +16,11 @@ const PERIODS: { key: Exclude<ItemSalesPeriod, "day">; label: string; short: str
   { key: "year", label: "This year", short: "Year" },
   { key: "all", label: "All time", short: "All" },
 ];
+
+const TABS = [
+  { key: "items", label: "Item sales" },
+  { key: "ots", label: "OTs" },
+] as const;
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 
@@ -70,6 +76,7 @@ export function ItemSalesClient({ initial, embedded = false }: { initial: ItemSa
   const [period, setPeriod] = useState<ItemSalesPeriod>(initial.period);
   const [day, setDay] = useState<string>(initial.day ?? "");
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("items");
   const [loading, startTransition] = useTransition();
   const activeRef = useRef(true);
   const dateRef = useRef<HTMLInputElement>(null);
@@ -137,6 +144,32 @@ export function ItemSalesClient({ initial, embedded = false }: { initial: ItemSa
         </h1>
       )}
 
+      <div className="flex gap-6 mb-5 border-b" style={{ borderColor: "var(--color-hairline)" }}>
+        {TABS.map((t) => {
+          const on = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setTab(t.key)}
+              className="text-sm pb-2.5 -mb-px"
+              style={{
+                color: on ? "var(--color-ink)" : "var(--color-ink-mute)",
+                fontWeight: on ? 500 : 400,
+                borderBottom: `2px solid ${on ? "var(--sec-sales)" : "transparent"}`,
+              }}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "ots" && <OtReportSection />}
+
+      {/* Hidden, not unmounted, so the chosen period and search survive a look at the OTs. */}
+      <div hidden={tab !== "items"}>
       {/* Header: filters, then the summary. On a phone they stack (filters first, so the
           thumb reaches them); on a wide screen they share one row — summary left, filters right. */}
       <div className="flex flex-col gap-4 mb-5 lg:flex-row-reverse lg:items-center lg:justify-between">
@@ -314,6 +347,7 @@ export function ItemSalesClient({ initial, embedded = false }: { initial: ItemSa
             </p>
           </>
         )}
+      </div>
       </div>
     </div>
   );
