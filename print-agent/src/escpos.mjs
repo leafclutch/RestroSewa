@@ -92,7 +92,7 @@ function resolvePayloadCode(payload) {
   return defaultTicketCode(payload.workstation_name);
 }
 
-function resolvePayloadNumberLine(payload) {
+export function resolvePayloadNumberLine(payload) {
   if (payload.kind === "test") {
     return { label: "Test ID", value: String(payload.ticket_id ?? "TEST").slice(0, 8).toUpperCase() };
   }
@@ -109,11 +109,19 @@ function resolvePayloadNumberLine(payload) {
       value: val,
     };
   }
+  if (payload.session_id) {
+    // Same derived number as ticketNumber() in bill-ticket.tsx, on Nepal wall-clock time.
+    const nepal = new Date(Date.parse(payload.printed_at) + 345 * 60_000);
+    if (!Number.isNaN(nepal.getTime())) {
+      const hms = nepal.toISOString().slice(11, 19).replace(/:/g, "");
+      return { label: `${code} No`, value: `${code}-${payload.session_id.slice(0, 8).toUpperCase()}-${hms}` };
+    }
+  }
   const ref = String(payload.ticket_id ?? "00000000").replace(/-/g, "").slice(0, 8).toUpperCase();
   return { label: `${code} Ref`, value: `${code}-${ref}` };
 }
 
-function mergeTicketItems(items) {
+export function mergeTicketItems(items) {
   const out = [];
   const byKey = new Map();
 
@@ -139,7 +147,7 @@ function mergeTicketItems(items) {
   return out;
 }
 
-function formatNepalDateTime(isoString) {
+export function formatNepalDateTime(isoString) {
   const parsed = new Date(isoString);
   const d = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   try {
@@ -240,7 +248,7 @@ export function renderEscPosTicket(payload) {
   singleCopy.cmd(CMD_SIZE_NORMAL).cmd(CMD_BOLD_OFF);
 
   const custParts = [sanitizeAscii(payload.customer_name), sanitizeAscii(payload.customer_phone)].filter(Boolean);
-  if (custParts.length > 0) {
+  if (custParts.length > 0 && !isVoid) {
     singleCopy.cmd(CMD_ALIGN_CENTER);
     for (const l of wrapText(custParts.join(" - "), cols)) {
       singleCopy.line(l);
@@ -307,6 +315,11 @@ export function renderEscPosTicket(payload) {
   } else {
     const totalItems = items.reduce((sum, it) => sum + Number(it.quantity || 0), 0);
     singleCopy.line(`Total items: ${totalItems}`);
+    if (payload.waiter_name) {
+      singleCopy.divider(cols).cmd(CMD_BOLD_ON);
+      for (const l of wrapText(`Waiter: ${payload.waiter_name}`, cols)) singleCopy.line(l);
+      singleCopy.cmd(CMD_BOLD_OFF);
+    }
   }
 
   singleCopy.cmd(CMD_FEED_4);

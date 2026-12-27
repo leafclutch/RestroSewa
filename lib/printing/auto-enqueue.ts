@@ -1,6 +1,6 @@
 import "server-only";
 import { getRestaurantConfig } from "@/lib/restaurant-info";
-import { formatSessionLocationLabel } from "@/lib/printing/ticket-payload";
+import { formatSessionLocationLabel, QR_ORDER_LABEL } from "@/lib/printing/ticket-payload";
 
 type EnqueueOrderParams = {
   restaurantId: string;
@@ -88,10 +88,12 @@ export async function enqueueAutoPrintForOrder(
 
     const basePayload = {
       restaurant_name: cfg.name,
+      session_id: params.sessionId,
       location_label: locationLabel,
       customer_name: session.customer_name ?? null,
       customer_phone: session.customer_phone ?? null,
-      staff_name: params.staffName ?? (params.source === "customer" ? "QR Order" : null),
+      staff_name: params.staffName ?? (params.source === "customer" ? QR_ORDER_LABEL : null),
+      waiter_name: params.source === "customer" ? QR_ORDER_LABEL : params.staffName ?? null,
       bill_number: session.bill_number ?? null,
       bill_number_pad: cfg.bill_number_pad,
       bill_number_label: cfg.bill_number_label,
@@ -205,6 +207,7 @@ export async function enqueueAutoVoidForCancellations(
 
     const basePayload = {
       restaurant_name: cfg.name,
+      session_id: params.sessionId,
       location_label: locationLabel,
       customer_name: session.customer_name ?? null,
       customer_phone: session.customer_phone ?? null,

@@ -75,7 +75,7 @@ export function formatKeyValue(label: string, value: string, cols: number): stri
 
 /** Format date & time in Nepal time (UTC+05:45) so tickets match the restaurant's wall clock
  *  regardless of the VPS or PC timezone setting. */
-function formatNepalDateTime(isoString: string): { date: string; time: string } {
+export function formatNepalDateTime(isoString: string): { date: string; time: string } {
   const parsed = new Date(isoString);
   const d = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   try {
@@ -185,7 +185,7 @@ export function renderEscPosTicket(payload: PrintTicketPayload): Uint8Array {
 
   // Optional walk-in / table customer info
   const custParts = [sanitizeAscii(payload.customer_name), sanitizeAscii(payload.customer_phone)].filter(Boolean);
-  if (custParts.length > 0) {
+  if (custParts.length > 0 && !isVoid) {
     singleCopy.cmd(CMD_ALIGN_CENTER);
     for (const l of wrapText(custParts.join(" - "), cols)) {
       singleCopy.line(l);
@@ -255,6 +255,11 @@ export function renderEscPosTicket(payload: PrintTicketPayload): Uint8Array {
   } else {
     const totalItems = items.reduce((sum, it) => sum + Number(it.quantity || 0), 0);
     singleCopy.line(`Total items: ${totalItems}`);
+    if (payload.waiter_name) {
+      singleCopy.divider(cols).cmd(CMD_BOLD_ON);
+      for (const l of wrapText(`Waiter: ${payload.waiter_name}`, cols)) singleCopy.line(l);
+      singleCopy.cmd(CMD_BOLD_OFF);
+    }
   }
 
   singleCopy.cmd(CMD_FEED_4);

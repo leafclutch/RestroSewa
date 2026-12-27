@@ -7,8 +7,11 @@ import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
 import { hasAnyPermission, PERMISSIONS } from "@/lib/permissions";
 import { getRestaurantConfig, revalidateRestaurantInfo } from "@/lib/restaurant-info";
 import { generatePairingCode } from "@/lib/printing/tokens";
+import { cancelledBeforePrint, frozenLocation, tableLabelsBySession } from "@/lib/printing/issued-ticket";
 import {
   formatSessionLocationLabel,
+  joinWaiters,
+  orderTakenBy,
   isAgentOnline,
   type PrintDriverType,
   type PrintJobStatus,
@@ -811,7 +814,9 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
       : // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (service as any)
           .from("session_order_items")
-          .select("id, item_name, quantity, notes, is_custom")
+          .select(
+            "id, item_name, quantity, notes, is_custom, session_orders ( via_qr, restaurant_users ( display_name ) ), session_order_item_cancellations ( qty, cancelled_at )"
+          )
           .eq("ticket_id", ticket.id)
           .order("created_at"),
     ticket.workstation_id
@@ -863,10 +868,13 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
   }
 
   const sess = sessionRes.data;
+  const inRoom = Boolean(sess?.rooms?.number);
   const location = ticket.location_label
-    ? sess?.rooms?.number
-      ? `Room ${ticket.location_label}`
-      : `Table ${ticket.location_label}`
+    ? frozenLocation(
+        ticket.location_label,
+        inRoom,
+        inRoom ? (await tableLabelsBySession(service, [ticket.session_id])).get(ticket.session_id) : undefined
+      )
     : formatSessionLocationLabel({
         tableNumber: sess?.restaurant_tables?.number,
         roomNumber: sess?.rooms?.number,
@@ -886,11 +894,19 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
       : {
           id: row.id as string,
           item_name: row.item_name as string,
-          quantity: Number(row.quantity ?? 0),
+          quantity:
+            Number(row.quantity ?? 0) -
+            cancelledBeforePrint(row.session_order_item_cancellations, ticket.printed_at),
           notes: (row.notes as string | null) ?? null,
           is_custom: Boolean(row.is_custom),
         }
   );
+
+  const waiterName =
+    ticket.kind === "void"
+      ? null
+      : // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        joinWaiters(((itemsRes.data as any[]) ?? []).map((row) => orderTakenBy(row.session_orders ?? {})));
 
   const reqId = randomUUID();
   const expiresAt = new Date(Date.now() + cfg.printJobTtlMinutes * 60 * 1000).toISOString();
@@ -899,6 +915,7 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
       kind: ticket.kind === "void" ? "void" : "order",
       restaurant_name: cfg.name,
       ticket_id: ticket.id,
+      session_id: ticket.session_id,
       ot_number: ticket.ot_number,
       prefix: ticket.prefix,
       workstation_id: ticket.workstation_id,
@@ -907,6 +924,7 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
       customer_name: sess?.customer_name ?? null,
       customer_phone: sess?.customer_phone ?? null,
       staff_name: ru.display_name,
+      waiter_name: waiterName,
       bill_number: sess?.bill_number ?? null,
       bill_number_pad: cfg.bill_number_pad,
       bill_number_label: cfg.bill_number_label,

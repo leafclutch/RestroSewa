@@ -50,6 +50,9 @@ export type PrintTicketPayload = {
   customer_name?: string | null;
   customer_phone?: string | null;
   staff_name?: string | null;
+  /** Who took the order(s), printed at the foot of a KOT/BOT; "QR Order" for a guest order. */
+  waiter_name?: string | null;
+  session_id?: string | null;
   bill_number?: number | null;
   bill_number_pad?: number;
   bill_number_label?: "bill" | "order";
@@ -109,8 +112,8 @@ export function resolvePayloadCode(payload: Pick<PrintTicketPayload, "prefix" | 
 export function resolvePayloadNumberLine(
   payload: Pick<
     PrintTicketPayload,
-    "kind" | "prefix" | "workstation_name" | "ot_number" | "bill_number" | "bill_number_pad" | "bill_number_label" | "ticket_id"
-  >
+    "kind" | "prefix" | "workstation_name" | "ot_number" | "bill_number" | "bill_number_pad" | "bill_number_label" | "ticket_id" | "session_id"
+  > & { printed_at?: string }
 ): { label: string; value: string } {
   if (payload.kind === "test") {
     return { label: "Test ID", value: (payload.ticket_id ?? "TEST").slice(0, 8).toUpperCase() };
@@ -125,8 +128,31 @@ export function resolvePayloadNumberLine(
       value: formatBillNumber(payload.bill_number, payload.bill_number_pad ?? 0),
     };
   }
+  if (payload.session_id) {
+    // Same derived number as ticketNumber() in bill-ticket.tsx, on Nepal wall-clock time.
+    const nepal = new Date(Date.parse(payload.printed_at ?? "") + 345 * 60_000);
+    if (!Number.isNaN(nepal.getTime())) {
+      const hms = nepal.toISOString().slice(11, 19).replace(/:/g, "");
+      return { label: `${code} No`, value: `${code}-${payload.session_id.slice(0, 8).toUpperCase()}-${hms}` };
+    }
+  }
   const ref = (payload.ticket_id ?? "00000000").replace(/-/g, "").slice(0, 8).toUpperCase();
   return { label: `${code} Ref`, value: `${code}-${ref}` };
+}
+
+export const QR_ORDER_LABEL = "QR Order";
+
+/** Who took one order. Null when the staff account no longer exists. */
+export function orderTakenBy(order: {
+  via_qr?: boolean | null;
+  restaurant_users?: { display_name: string | null } | null;
+}): string | null {
+  return order.via_qr ? QR_ORDER_LABEL : order.restaurant_users?.display_name ?? null;
+}
+
+/** One line for a ticket that may cover several orders: each name once, in order. */
+export function joinWaiters(names: (string | null | undefined)[]): string | null {
+  return [...new Set(names.filter(Boolean))].join(", ") || null;
 }
 
 /** Format a session's human-readable location label identically to `print-tickets.tsx`. */

@@ -20,6 +20,8 @@ const AGENT_FILES = [
   "src/config.mjs",
   "src/journal.mjs",
   "src/escpos.mjs",
+  "src/ticket-image.mjs",
+  "src/drivers/render-ticket.ps1",
   "src/drivers/dispatcher.mjs",
   "src/drivers/windows-spooler.mjs",
   "src/drivers/network-escpos.mjs",
