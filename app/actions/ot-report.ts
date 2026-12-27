@@ -2,6 +2,7 @@
 
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
 import { createServiceClient } from "@/lib/supabase/service";
+import { ITEM_SALES_ACCESS } from "@/lib/permissions";
 import { getRestaurantConfig } from "@/lib/restaurant-info";
 import { businessDate, businessPeriodBounds, businessToday } from "@/lib/business-day";
 import { formatDateTime } from "@/lib/format-time";
@@ -49,17 +50,18 @@ const TICKET_SELECT = `id, kind, ot_number, prefix, printed_at, location_label, 
   session_order_item_cancellations ( id, qty, cancelled_at,
     session_order_items ( id, item_name, is_custom ) )`;
 
-type Admin = Awaited<ReturnType<typeof getRestaurantUser>>;
+type Viewer = Awaited<ReturnType<typeof getRestaurantUser>>;
 
-async function requireAdmin(): Promise<Admin> {
+/** OTs are a tab of Item Sales, so whoever may open that report may open this one. */
+async function requireViewer(): Promise<Viewer> {
   const ru = await getRestaurantUser();
-  if (ru.role !== "restaurant_admin") throw new Error("Only an admin can view OTs.");
+  if (!ITEM_SALES_ACCESS.canView(ru)) throw new Error("You don't have permission to view OTs.");
   return ru;
 }
 
 /** A query over this restaurant's tickets with every filter applied. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function ticketQuery(service: any, ru: Admin, f: OtFilters, select: string, options?: object) {
+function ticketQuery(service: any, ru: Viewer, f: OtFilters, select: string, options?: object) {
   let q = service.from("order_tickets").select(select, options).eq("restaurant_id", ru.restaurant_id);
   const period = f.period ?? "today";
   if (period !== "all") {
@@ -73,7 +75,7 @@ function ticketQuery(service: any, ru: Admin, f: OtFilters, select: string, opti
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function toRows(service: any, ru: Admin, tickets: any[]): Promise<OtRow[]> {
+async function toRows(service: any, ru: Viewer, tickets: any[]): Promise<OtRow[]> {
   const [cfg, labels] = await Promise.all([
     getRestaurantConfig(ru.restaurant_id),
     tableLabelsBySession(service, [
@@ -92,7 +94,7 @@ async function toRows(service: any, ru: Admin, tickets: any[]): Promise<OtRow[]>
 
 // Self-authing, like getSalesReport, so the client can re-query on every filter change.
 export async function getOtReport(filters: OtFilters & { limit?: number } = {}): Promise<OtReport> {
-  const ru = await requireAdmin();
+  const ru = await requireViewer();
   const service = createServiceClient();
   const limit = Math.min(MAX_ROWS, Math.max(PAGE, Math.floor(filters.limit ?? PAGE)));
   const head = { count: "exact", head: true };
@@ -138,7 +140,7 @@ export async function getOtReport(filters: OtFilters & { limit?: number } = {}):
 export async function exportOtCsv(
   filters: OtFilters = {}
 ): Promise<{ filename: string; csv: string } | { error: string }> {
-  const ru = await requireAdmin();
+  const ru = await requireViewer();
   const service = createServiceClient();
 
   const header = [
