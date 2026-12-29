@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { STOCK_ACCESS } from "@/lib/permissions";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { resolveSplit, WITH_MIXED } from "@/lib/payment-split";
 import { getCurrencyFor } from "@/lib/currency-server";
 
@@ -178,28 +179,36 @@ export async function getVendorDetail(
 
   if (!s) return { error: "Vendor not found." };
 
-  const [paymentsRes, purchasesRes] = await Promise.all([
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (service as any)
-      .from("vendor_payments")
-      .select("id, amount, method, notes, paid_by, created_at")
-      .eq("vendor_id", vendorId)
-      .order("created_at", { ascending: true }),
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const account = await Promise.all([
+    fetchAllRows<any>((a, b) =>
+      (service as any)
+        .from("vendor_payments")
+        .select("id, amount, method, notes, paid_by, created_at", { count: "exact" })
+        .eq("vendor_id", vendorId)
+        .order("created_at")
+        .order("id")
+        .range(a, b)
+    ),
     // Purchases are the other half of the account: a credit purchase is what
     // RAISED the balance, so the history is unreadable without them.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (service as any)
-      .from("purchases")
-      .select("id, purchase_code, payment_method, total_amount, credit_amount, notes, created_by, created_at")
-      .eq("vendor_id", vendorId)
-      .eq("restaurant_id", ru.restaurant_id)
-      .order("created_at", { ascending: true }),
-  ]);
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const payRows = (paymentsRes.data ?? []) as any[];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const buyRows = (purchasesRes.data ?? []) as any[];
+    fetchAllRows<any>((a, b) =>
+      (service as any)
+        .from("purchases")
+        .select(
+          "id, purchase_code, payment_method, total_amount, credit_amount, notes, created_by, created_at",
+          { count: "exact" }
+        )
+        .eq("vendor_id", vendorId)
+        .eq("restaurant_id", ru.restaurant_id)
+        .order("created_at")
+        .order("id")
+        .range(a, b)
+    ),
+  ]).catch(() => null);
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+  if (!account) return { error: "Could not load this vendor's history. Please try again." };
+  const [payRows, buyRows] = account;
 
   const staffIds = [
     ...new Set(

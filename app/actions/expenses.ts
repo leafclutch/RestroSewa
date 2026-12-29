@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { STOCK_ACCESS } from "@/lib/permissions";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { periodBounds } from "@/lib/finance";
 import type { FinancePeriod } from "@/lib/finance";
 import { historyPeriodBounds, type HistoryPeriod } from "@/lib/history-period";
@@ -71,19 +72,24 @@ export async function listExtraExpenses(params?: {
   );
 
   const service = createServiceClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data } = await (service as any)
-    .from("extra_expenses")
-    .select(SELECT)
-    .eq("restaurant_id", ru.restaurant_id)
-    // Savings are excluded: they have their own section, where they are grouped
-    // by pot. Listing them here too would show the same money twice.
-    .neq("category", "saving")
-    .gte("created_at", from.toISOString())
-    .lt("created_at", to.toISOString())
-    .order("created_at", { ascending: false });
+  // The screen totals these rows, so it needs every one of them.
+  const rows = await fetchAllRows((a, b) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (service as any)
+      .from("extra_expenses")
+      .select(SELECT, { count: "exact" })
+      .eq("restaurant_id", ru.restaurant_id)
+      // Savings are excluded: they have their own section, where they are grouped
+      // by pot. Listing them here too would show the same money twice.
+      .neq("category", "saving")
+      .gte("created_at", from.toISOString())
+      .lt("created_at", to.toISOString())
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
 
-  return mapExpenses(data);
+  return mapExpenses(rows.reverse());
 }
 
 // ─── Writing ──────────────────────────────────────────────────────────────────
@@ -200,18 +206,22 @@ export async function listSavingTitles(): Promise<SavingTitle[]> {
 
   const service = createServiceClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let rowsQuery = (service as any)
-    .from("extra_expenses")
-    .select("saving_title_id, amount, cash_amount, online_amount")
-    .eq("restaurant_id", ru.restaurant_id)
-    .eq("category", "saving");
-  if (today) {
-    rowsQuery = rowsQuery
-      .gte("created_at", today.from.toISOString())
-      .lt("created_at", today.to.toISOString());
-  }
+  const allRows = fetchAllRows<any>((a, b) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (service as any)
+      .from("extra_expenses")
+      .select("saving_title_id, amount, cash_amount, online_amount", { count: "exact" })
+      .eq("restaurant_id", ru.restaurant_id)
+      .eq("category", "saving");
+    if (today) {
+      q = q
+        .gte("created_at", today.from.toISOString())
+        .lt("created_at", today.to.toISOString());
+    }
+    return q.order("created_at").order("id").range(a, b);
+  });
 
-  const [titlesRes, rowsRes] = await Promise.all([
+  const [titlesRes, savingRows] = await Promise.all([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
       .from("saving_titles")
@@ -225,14 +235,13 @@ export async function listSavingTitles(): Promise<SavingTitle[]> {
       // reachable, and Finance still counts their rows. The screen collapses them into
       // a "Closed" group and the "file into" picker drops them; see `closedAt`.
       .order("created_at", { ascending: true }),
-    rowsQuery,
+    allRows,
   ]);
 
   // Totalled here rather than in SQL: an aggregate would need its own RPC, and a
   // restaurant has a handful of pots, not thousands. Two round trips either way.
   const totals = new Map<string, { total: number; cash: number; online: number; n: number }>();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const r of (rowsRes?.data ?? []) as any[]) {
+  for (const r of savingRows) {
     const key = r.saving_title_id as string;
     const t = totals.get(key) ?? { total: 0, cash: 0, online: 0, n: 0 };
     t.total += Number(r.amount ?? 0);
@@ -288,23 +297,27 @@ export async function listSavings(
   const effectivePeriod = todayOnly ? "today" : period;
   const effectiveDate = todayOnly ? null : date;
 
+  const bounds =
+    effectiveDate || effectivePeriod !== "all"
+      ? historyPeriodBounds(effectivePeriod, ru.dayRule, effectiveDate)
+      : null;
+
   const service = createServiceClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let query = (service as any)
-    .from("extra_expenses")
-    .select(SELECT)
-    .eq("restaurant_id", ru.restaurant_id)
-    .eq("category", "saving")
-    .eq("saving_title_id", savingTitleId);
+  const rows = await fetchAllRows((a, b) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (service as any)
+      .from("extra_expenses")
+      .select(SELECT, { count: "exact" })
+      .eq("restaurant_id", ru.restaurant_id)
+      .eq("category", "saving")
+      .eq("saving_title_id", savingTitleId);
+    if (bounds) {
+      q = q.gte("created_at", bounds.from.toISOString()).lt("created_at", bounds.to.toISOString());
+    }
+    return q.order("created_at").order("id").range(a, b);
+  });
 
-  if (effectiveDate || effectivePeriod !== "all") {
-    const { from, to } = historyPeriodBounds(effectivePeriod, ru.dayRule, effectiveDate);
-    query = query.gte("created_at", from.toISOString()).lt("created_at", to.toISOString());
-  }
-
-  const { data } = await query.order("created_at", { ascending: false });
-
-  return mapExpenses(data);
+  return mapExpenses(rows.reverse());
 }
 
 export async function createSavingTitle(
@@ -440,6 +453,29 @@ export async function deleteSavingTitle(id: string): Promise<ActionResult> {
   return null;
 }
 
+/** Every amount ever filed in one pot. Throws if any page fails: a balance built on
+ *  half the rows would let money out that is not there. */
+async function savingAmounts(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  service: any,
+  restaurantId: string,
+  titleId: string
+): Promise<number[]> {
+  const rows = await fetchAllRows<{ amount: number }>((a, b) =>
+    service
+      .from("extra_expenses")
+      .select("amount", { count: "exact" })
+      .eq("restaurant_id", restaurantId)
+      .eq("saving_title_id", titleId)
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
+  return rows.map((r) => Number(r.amount ?? 0));
+}
+
+const SAVING_LOAD_FAILED = "Could not check this saving's balance. Please try again.";
+
 /**
  * The pot's balance right now: its opening amount plus every row filed against it
  * (withdrawals are negative rows, so they are already netted).
@@ -453,28 +489,21 @@ async function savingBalance(
   restaurantId: string,
   id: string
 ): Promise<{ balance: number; entries: number } | null> {
-  const [titleRes, rowsRes] = await Promise.all([
+  const [titleRes, amounts] = await Promise.all([
     service
       .from("saving_titles")
       .select("id, opening_amount")
       .eq("id", id)
       .eq("restaurant_id", restaurantId)
       .maybeSingle(),
-    service
-      .from("extra_expenses")
-      .select("amount")
-      .eq("restaurant_id", restaurantId)
-      .eq("saving_title_id", id),
+    savingAmounts(service, restaurantId, id),
   ]);
 
   if (!titleRes.data) return null;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = (rowsRes.data ?? []) as any[];
-  const net = rows.reduce((s, r) => s + Number(r.amount ?? 0), 0);
   return {
-    balance: Number(titleRes.data.opening_amount ?? 0) + net,
-    entries: rows.length,
+    balance: Number(titleRes.data.opening_amount ?? 0) + amounts.reduce((s, n) => s + n, 0),
+    entries: amounts.length,
   };
 }
 
@@ -496,7 +525,12 @@ export async function closeSavingTitle(id: string): Promise<ActionResult> {
   }
 
   const service = createServiceClient();
-  const state = await savingBalance(service, ru.restaurant_id, id);
+  let state: Awaited<ReturnType<typeof savingBalance>>;
+  try {
+    state = await savingBalance(service, ru.restaurant_id, id);
+  } catch {
+    return { error: SAVING_LOAD_FAILED };
+  }
   if (!state) return { error: "That saving no longer exists." };
 
   // Paisa tolerance, matching every other money comparison in the app.
@@ -660,7 +694,7 @@ export async function withdrawSaving(
   // Tenancy AND balance in one read: the pot must be this restaurant's, and it
   // must actually hold the money. Without the balance check a pot could be taken
   // negative, which would report as money the restaurant never had.
-  const [titleRes, rowsRes] = await Promise.all([
+  const [titleRes, amounts] = await Promise.all([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
       .from("saving_titles")
@@ -668,15 +702,11 @@ export async function withdrawSaving(
       .eq("id", titleId)
       .eq("restaurant_id", ru.restaurant_id)
       .maybeSingle(),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (service as any)
-      .from("extra_expenses")
-      .select("amount")
-      .eq("restaurant_id", ru.restaurant_id)
-      .eq("saving_title_id", titleId),
+    savingAmounts(service, ru.restaurant_id, titleId).catch(() => null),
   ]);
 
   if (!titleRes?.data) return { error: "That saving no longer exists." };
+  if (!amounts) return { error: SAVING_LOAD_FAILED };
 
   // The opening balance COUNTS as held. That money physically exists — it was
   // set aside before the app was tracking it — so a pot that is mostly opening
@@ -684,10 +714,8 @@ export async function withdrawSaving(
   // restaurant cannot reach. Taking it out IS a real movement (cash comes back
   // into the till today), which is why the withdrawal is a normal signed row
   // even though the opening figure never was one.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const held =
-    Number(titleRes.data.opening_amount ?? 0) +
-    ((rowsRes?.data ?? []) as any[]).reduce((s, r) => s + Number(r.amount ?? 0), 0);
+    Number(titleRes.data.opening_amount ?? 0) + amounts.reduce((s, n) => s + n, 0);
   if (amount > held + 0.005) {
     return {
       error:
@@ -771,12 +799,17 @@ export async function getExpenseSummary(): Promise<ExpenseSummary> {
     todayOnly
       ? Promise.resolve(null)
       : Promise.all([
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (service as any)
-            .from("extra_expenses")
-            .select("amount")
-            .eq("restaurant_id", ru.restaurant_id)
-            .eq("category", "saving"),
+          fetchAllRows<{ amount: number }>((a, b) =>
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (service as any)
+              .from("extra_expenses")
+              .select("amount", { count: "exact" })
+              .eq("restaurant_id", ru.restaurant_id)
+              .eq("category", "saving")
+              .order("created_at")
+              .order("id")
+              .range(a, b)
+          ),
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (service as any)
             .from("saving_titles")
@@ -792,8 +825,7 @@ export async function getExpenseSummary(): Promise<ExpenseSummary> {
   if (potsRes) {
     const [savingRows, titleRows] = potsRes;
     savingsHeld =
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ((savingRows?.data ?? []) as any[]).reduce((s, r) => s + Number(r.amount ?? 0), 0) +
+      savingRows.reduce((s, r) => s + Number(r.amount ?? 0), 0) +
       // The pots' opening balances count towards what is held — see
       // migration 20260817000000. They move no cash; they are still in the pot.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

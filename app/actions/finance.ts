@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { STOCK_ACCESS } from "@/lib/permissions";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { requireRestaurantStaff } from "@/lib/auth/guards";
 import { verifySecurityPin, logSecurityEvent } from "@/lib/security/authorize";
 import {
@@ -304,19 +305,23 @@ export async function getPeriodPurchases(params?: {
   // `purchase_items ( id )` is only counted, not read — one round trip instead of
   // a query per purchase.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data } = await (service as any)
-    .from("purchases")
-    .select(
-      "id, purchase_code, vendor_id, payment_method, total_amount, credit_amount, created_at, vendors ( name, vendor_code ), purchase_items ( id )"
-    )
-    .eq("restaurant_id", ru.restaurant_id)
-    .gte("created_at", from.toISOString())
-    .lt("created_at", to.toISOString())
-    .order("created_at", { ascending: false })
-    .limit(100);
+  const rows = await fetchAllRows<any>((a, b) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (service as any)
+      .from("purchases")
+      .select(
+        "id, purchase_code, vendor_id, payment_method, total_amount, credit_amount, created_at, vendors ( name, vendor_code ), purchase_items ( id )",
+        { count: "exact" }
+      )
+      .eq("restaurant_id", ru.restaurant_id)
+      .gte("created_at", from.toISOString())
+      .lt("created_at", to.toISOString())
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((data ?? []) as any[]).map((p) => {
+  return rows.reverse().map((p) => {
     const total = Number(p.total_amount);
     const credit = Number(p.credit_amount);
     return {
