@@ -14,6 +14,7 @@ import { verifySecurityPin, logSecurityEvent } from "@/lib/security/authorize";
 import { requireRestaurantStaff } from "@/lib/auth/guards";
 import { getRestaurantConfig } from "@/lib/restaurant-info";
 import { resolveMembershipDiscount, type MembershipStatus } from "@/lib/membership";
+import { requestsFor, type LiveRequest, type RawRequest } from "@/lib/live-tables";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -309,6 +310,47 @@ export async function getRoomsOverview(): Promise<RoomOverview[]> {
       staff: [...assigned].map((id) => names.get(id)!).sort(),
     };
   });
+}
+
+export type RoomLive = RoomOverview & {
+  /** Deposit held against the current stay, refunds already taken off. */
+  advance: number;
+  requests: LiveRequest[];
+};
+
+/** Every room's state right now, for the admin Live status tab. View only. */
+export async function getLiveRooms(): Promise<RoomLive[]> {
+  const ru = await getRestaurantUser();
+  if (!hasPermission(ru, PERMISSIONS.MANAGE_ROOMS)) return [];
+
+  const rooms = await getRoomsOverview();
+  const stayIds = rooms.flatMap((r) => (r.stay ? [r.stay.stay_id] : []));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const service = createServiceClient() as any;
+  const [advances, requests] = await Promise.all([
+    stayIds.length > 0
+      ? service.from("room_advances").select("stay_id, amount").in("stay_id", stayIds)
+      : Promise.resolve({ data: [], error: null }),
+    service
+      .from("notifications")
+      .select("type, session_id, room_id")
+      .eq("restaurant_id", ru.restaurant_id)
+      .in("type", ["request_bill", "call_waiter"])
+      .in("status", ["new", "acknowledged"])
+      .not("room_id", "is", null),
+  ]);
+  const failed = advances.error ?? requests.error;
+  if (failed) throw new Error(`Could not load the live rooms: ${failed.message}`);
+
+  const held = new Map<string, number>();
+  for (const a of advances.data as { stay_id: string; amount: number }[]) {
+    held.set(a.stay_id, (held.get(a.stay_id) ?? 0) + Number(a.amount));
+  }
+  return rooms.map((r) => ({
+    ...r,
+    advance: r.stay ? held.get(r.stay.stay_id) ?? 0 : 0,
+    requests: requestsFor(requests.data as RawRequest[], r.id, r.session_id),
+  }));
 }
 
 // ─── Advance payments ────────────────────────────────────────────────────────

@@ -1,8 +1,9 @@
 import { requireAdminOrPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/permissions";
-import { getTablesWithGroups, getRestaurantSlug } from "@/app/actions/tables-admin";
+import { getLiveTables, getTablesWithGroups, getRestaurantSlug } from "@/app/actions/tables-admin";
 import { createServiceClient } from "@/lib/supabase/service";
 import { TablesClient } from "./_components/tables-client";
+import { LiveSetupTabs, TablesLive } from "../_components/live-board";
 import { RealtimeRefresh } from "@/components/realtime-refresh";
 
 export type EmployeeOption = { id: string; display_name: string };
@@ -11,8 +12,9 @@ export default async function TablesPage() {
   const { restaurantUser } = await requireAdminOrPermission(PERMISSIONS.MANAGE_TABLES);
   const service = createServiceClient();
 
-  const [{ ungrouped, groups }, restaurantSlug, employeesResult] = await Promise.all([
+  const [{ ungrouped, groups }, live, restaurantSlug, employeesResult] = await Promise.all([
     getTablesWithGroups(restaurantUser.restaurant_id),
+    getLiveTables(),
     getRestaurantSlug(restaurantUser.restaurant_id),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
@@ -47,24 +49,30 @@ export default async function TablesPage() {
   return (
     <div className="p-4 md:p-8">
       {/* Live: another device's change re-renders this page in place. */}
-      <RealtimeRefresh topics={["tables"]} />
+      <RealtimeRefresh topics={["tables", "orders", "notifications"]} />
       <h1
         className="text-2xl mb-1"
         style={{ color: "var(--color-ink)", fontWeight: 300, letterSpacing: "-0.4px" }}
       >
         Tables
       </h1>
-      <p className="text-sm mb-8" style={{ color: "var(--color-ink-mute)" }}>
-        Each table gets a unique QR code. Scan it to open the customer menu or call staff.
+      <p className="text-sm mb-5" style={{ color: "var(--color-ink-mute)" }}>
+        See which tables are busy right now. Add tables and print their QR codes under Setup.
       </p>
 
-      <TablesClient
-        ungrouped={ungrouped}
-        groups={groups}
-        restaurantId={restaurantUser.restaurant_id}
-        restaurantSlug={restaurantSlug ?? ""}
-        employees={employees}
-        assignedByTableGroup={assignedByTableGroup}
+      <LiveSetupTabs
+        startOnSetup={live.length === 0}
+        live={<TablesLive tables={live} groups={groups.map((g) => ({ id: g.id, name: g.name }))} />}
+        setup={
+          <TablesClient
+            ungrouped={ungrouped}
+            groups={groups}
+            restaurantId={restaurantUser.restaurant_id}
+            restaurantSlug={restaurantSlug ?? ""}
+            employees={employees}
+            assignedByTableGroup={assignedByTableGroup}
+          />
+        }
       />
     </div>
   );
