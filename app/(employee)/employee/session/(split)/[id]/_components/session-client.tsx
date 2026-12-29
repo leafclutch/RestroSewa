@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Check, ChevronRight, Plus, Receipt, User, X, Pencil, Lock, Wallet, Banknote, MonitorSmartphone, CreditCard, HandCoins, ArrowRight, ConciergeBell } from "lucide-react";
 import { SECTION_ACCENT } from "@/lib/section-colors";
-import { OrderItem } from "@/app/(employee)/employee/_components/order-item";
+import { OrderItem, OrderNotes } from "@/app/(employee)/employee/_components/order-item";
 import { SessionPrintButtons } from "./print-tickets";
 import type { RestaurantInfo, PrintStation } from "./print-tickets";
 import { DiscountUnitToggle } from "@/app/(employee)/employee/_components/discount-unit-toggle";
@@ -1269,6 +1269,7 @@ export function SessionClient({
             </div>
           )}
           {servedItems.map((i) => <OrderItem key={i.id} item={i} />)}
+          <OrderNotes session={session} />
         </div>
       )}
 

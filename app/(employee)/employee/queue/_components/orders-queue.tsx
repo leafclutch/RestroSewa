@@ -193,6 +193,12 @@ function OrderCard({
         ))}
       </div>
 
+      {order.notes && (
+        <p className="px-4 py-2 border-t text-xs font-semibold" style={{ borderColor: "var(--color-hairline)", color: "var(--color-ink)", overflowWrap: "anywhere" }}>
+          Note: {order.notes}
+        </p>
+      )}
+
       {/* Footer total */}
       <div className="flex items-center justify-between px-4 py-2.5 border-t" style={{ borderColor: "var(--color-hairline)", background: "var(--color-canvas-soft)" }}>
         <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>{order.items.length} item{order.items.length !== 1 ? "s" : ""}</span>

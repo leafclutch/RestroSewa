@@ -32,7 +32,7 @@ import {
   loadOrderContext,
   captureStations,
 } from "@/lib/notify";
-import { orderTakenBy } from "@/lib/printing/ticket-payload";
+import { cleanOrderNote, orderTakenBy } from "@/lib/printing/ticket-payload";
 import { cancelledBeforePrint, tableLabelsBySession } from "@/lib/printing/issued-ticket";
 import {
   enqueueAutoPrintForOrder,
@@ -201,6 +201,8 @@ export type SessionDetail = {
   allItems: OrderItemRow[];
   /** Who took each order ("QR Order" for a guest), by order id. Printed on the KOT/BOT. */
   waiterByOrderId: Record<string, string | null>;
+  /** The note typed with each order ("less spicy"), printed at the foot of its KOT/BOT. */
+  notesByOrderId: Record<string, string | null>;
   total: number;
 };
 
@@ -898,7 +900,7 @@ export async function getSessionDetail(
           `id, type, status, opened_at, customer_pin, table_id, room_id, room_stay_id,
            walk_in_no, customer_name, customer_phone, customer_address, bill_number,
            restaurant_tables ( number ), rooms ( number ),
-           session_orders ( id, via_qr, restaurant_users ( display_name ),
+           session_orders ( id, via_qr, notes, restaurant_users ( display_name ),
              session_order_items ( id, item_name, item_price, workstation_id,
                workstation_name, quantity, cancelled_quantity, served_quantity,
                active_quantity, item_status, notes, created_at, order_id,
@@ -955,8 +957,10 @@ export async function getSessionDetail(
     .sort(byCreatedThenId);
 
   const waiterByOrderId: Record<string, string | null> = {};
-  for (const o of (session.session_orders ?? []) as ({ id: string } & Parameters<typeof orderTakenBy>[0])[]) {
+  const notesByOrderId: Record<string, string | null> = {};
+  for (const o of (session.session_orders ?? []) as ({ id: string; notes: string | null } & Parameters<typeof orderTakenBy>[0])[]) {
     waiterByOrderId[o.id] = orderTakenBy(o);
+    notesByOrderId[o.id] = o.notes;
   }
 
   // What the screen and the bill work from: everything still live, INCLUDING lines
@@ -1051,6 +1055,7 @@ export async function getSessionDetail(
     items,
     allItems,
     waiterByOrderId,
+    notesByOrderId,
     total,
   };
 }
@@ -1115,6 +1120,7 @@ export async function submitOrder(
       session_id: sessionId,
       restaurant_id: ru.restaurant_id,
       created_by: ru.id,
+      notes: cleanOrderNote(formData.get("note")),
     })
     .select("id")
     .single();
@@ -2168,6 +2174,8 @@ export type QueueOrder = {
   customer_name: string | null;
   customer_phone: string | null;
   created_at: string;
+  /** The note typed for the whole order. */
+  notes: string | null;
   items: QueueOrderItem[];
   status: "pending" | "served";
   total: number;
@@ -2200,7 +2208,7 @@ export async function getMyOrderQueue(): Promise<QueueOrder[]> {
         .select(
           `id, type, table_id, room_id, credit_customer_id,
            restaurant_tables ( number ), rooms ( number ), credit_customers ( name, phone ),
-           session_orders ( id, session_id, created_at,
+           session_orders ( id, session_id, created_at, notes,
              session_order_items ( id, order_id, item_name, quantity, active_quantity,
                served_quantity, cancelled_quantity, item_status, notes,
                workstation_id, workstation_name, item_price, is_custom, created_at, cancelled_at ) )`
@@ -2233,7 +2241,7 @@ export async function getMyOrderQueue(): Promise<QueueOrder[]> {
     .sort(byCreatedThenId);
 
   const orderMeta = new Map(
-    (orders as { id: string; session_id: string; created_at: string }[]).map((o) => [
+    (orders as { id: string; session_id: string; created_at: string; notes: string | null }[]).map((o) => [
       o.id,
       o,
     ])
@@ -2321,6 +2329,7 @@ export async function getMyOrderQueue(): Promise<QueueOrder[]> {
       customer_name: session.credit_customers?.name ?? null,
       customer_phone: session.credit_customers?.phone ?? null,
       created_at: meta.created_at,
+      notes: meta.notes,
       items: orderItems,
       status,
       total: orderItems.reduce((s, i) => s + i.item_price * i.quantity, 0),

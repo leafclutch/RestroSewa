@@ -1,6 +1,6 @@
 import "server-only";
 import { getRestaurantConfig } from "@/lib/restaurant-info";
-import { formatSessionLocationLabel, QR_ORDER_LABEL } from "@/lib/printing/ticket-payload";
+import { formatSessionLocationLabel, joinOrderNotes, QR_ORDER_LABEL } from "@/lib/printing/ticket-payload";
 
 type EnqueueOrderParams = {
   restaurantId: string;
@@ -32,7 +32,7 @@ export async function enqueueAutoPrintForOrder(
     if (!cfg.autoPrintEnabled) return;
     if (params.source === "customer" && !cfg.autoPrintCustomerOrders) return;
 
-    const [sessionRes, itemsRes] = await Promise.all([
+    const [sessionRes, itemsRes, orderRes] = await Promise.all([
       service
         .from("sessions")
         .select(
@@ -48,6 +48,7 @@ export async function enqueueAutoPrintForOrder(
         .is("ticket_id", null)
         .is("cancelled_at", null)
         .order("created_at"),
+      service.from("session_orders").select("notes").eq("id", params.orderId).maybeSingle(),
     ]);
 
     const session = sessionRes.data;
@@ -94,6 +95,7 @@ export async function enqueueAutoPrintForOrder(
       customer_phone: session.customer_phone ?? null,
       staff_name: params.staffName ?? (params.source === "customer" ? QR_ORDER_LABEL : null),
       waiter_name: params.source === "customer" ? QR_ORDER_LABEL : params.staffName ?? null,
+      order_notes: joinOrderNotes([orderRes.data?.notes]),
       bill_number: session.bill_number ?? null,
       bill_number_pad: cfg.bill_number_pad,
       bill_number_label: cfg.bill_number_label,
