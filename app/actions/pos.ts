@@ -10,6 +10,7 @@ import { buildVisibilityFilter, getAssignedWorkstationIds, resolveViewerScope } 
 import { computeCreditStats, settlementOf } from "@/lib/credits";
 import type { BillSettlement, CreditStats } from "@/lib/credits";
 import { fetchAllRows } from "@/lib/fetch-all";
+import { runningSales, NO_RUNNING_SALES, type RunningItem, type RunningSales } from "@/lib/running-sales";
 import { resolveOrderItems } from "@/lib/order-items";
 import { resolveCustomItems, type CustomItemRequest } from "@/lib/custom-items";
 import {
@@ -2395,6 +2396,8 @@ export type SalesReport = {
   from: string | null;
   to: string | null;
   overview: { today: number; week: number; month: number; year: number; total: number };
+  /** Bills still open right now. The settled figures never include it. */
+  running: RunningSales;
   periodTotal: number;
   orderCount: number;
   avgOrderValue: number;
@@ -2469,6 +2472,84 @@ async function readPaymentsInRange(
   return rows.reverse();
 }
 
+/**
+ * The value and number of bills still open: tables, walk-ins and guests in house. Same
+ * permission and same assignment scope as the settled figures it sits beside.
+ *
+ * Its own action so an order placed on the floor can refresh just this without
+ * re-reading every bill the restaurant ever settled.
+ */
+export async function getRunningSales(): Promise<RunningSales> {
+  const ru = await getRestaurantUser();
+  if (!NAV_ACCESS.canSeeSales(ru)) return NO_RUNNING_SALES;
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const svc = createServiceClient() as any;
+  const [visibility, sessionsRes, staysRes, restRes] = await Promise.all([
+    buildVisibilityFilter(ru.restaurant_id, ru),
+    svc
+      .from("sessions")
+      .select(
+        "table_id, room_id, room_stay_id, session_orders ( session_order_items ( item_price, active_quantity, cancelled_at ) )"
+      )
+      .eq("restaurant_id", ru.restaurant_id)
+      .eq("status", "active"),
+    svc
+      .from("room_stays")
+      .select(
+        "id, room_id, room_rate, check_in_at, price_shift_hours, new_day_hour, double_hour, room_charges ( id, type, description, amount )"
+      )
+      .eq("restaurant_id", ru.restaurant_id)
+      .eq("status", "active"),
+    svc.from("restaurants").select("settings").eq("id", ru.restaurant_id).maybeSingle(),
+  ]);
+  const failed = sessionsRes.error ?? staysRes.error ?? restRes.error;
+  if (failed) throw new Error(`Could not load running sales: ${failed.message}`);
+
+  const includeWalkins = WALKIN_ACCESS.canViewWalkins(ru);
+  const settings = restRes.data?.settings;
+  const openBills: RunningItem[][] = [];
+  const foodByStay = new Map<string, RunningItem[]>();
+
+  for (const s of (sessionsRes.data ?? []) as any[]) {
+    const items = (s.session_orders ?? [])
+      .flatMap((o: any) => o.session_order_items ?? [])
+      .filter((i: any) => !i.cancelled_at);
+    // Room food goes on the guest's bill, which is scoped by its room below.
+    if (s.room_stay_id) {
+      foodByStay.set(s.room_stay_id, [...(foodByStay.get(s.room_stay_id) ?? []), ...items]);
+      continue;
+    }
+    const visible =
+      visibility.seesAll ||
+      (!s.table_id && !s.room_id
+        ? includeWalkins
+        : visibility.canSeeTable(s.table_id) && visibility.canSeeRoom(s.room_id));
+    if (visible) openBills.push(items);
+  }
+
+  const stays = ((staysRes.data ?? []) as any[])
+    .filter((st) => visibility.seesAll || visibility.canSeeRoom(st.room_id))
+    .map((st) => ({
+      stay: { check_in_at: st.check_in_at, check_out_at: null, room_rate: Number(st.room_rate) },
+      extras: st.room_charges ?? [],
+      food: foodByStay.get(st.id) ?? [],
+      config: {
+        taxPercent: settingsNumber(settings, "tax_percent", "tax_rate", "gst_percent") ?? 0,
+        servicePercent: settingsNumber(settings, "service_charge_percent", "service_charge") ?? 0,
+        roomDay: resolveRoomDayRule({
+          settings,
+          stayNewDayHour: st.new_day_hour,
+          stayDoubleHour: st.double_hour,
+          shiftHours: st.price_shift_hours,
+        }),
+      },
+    }));
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  return runningSales(openBills, stays);
+}
+
 // Self-authing sales report. Derives the restaurant from the session (never
 // trusts client input) and enforces the same sales permission as the page, so
 // the client can safely re-query it on every filter change. Everything is
@@ -2494,6 +2575,7 @@ export async function getSalesReport(params?: {
       from: params?.from ?? null,
       to: params?.to ?? null,
       overview: { today: 0, week: 0, month: 0, year: 0, total: 0 },
+      running: NO_RUNNING_SALES,
       periodTotal: 0,
       orderCount: 0,
       avgOrderValue: 0,
@@ -2538,7 +2620,7 @@ export async function getSalesReport(params?: {
   );
 
   // Outstanding is counted over ACCOUNTS (who owes), credit-extended over BILLS.
-  const [periodRows, everyBill, accounts, creditBills, repayments, salesVisibility] = await Promise.all([
+  const [periodRows, everyBill, accounts, creditBills, repayments, salesVisibility, running] = await Promise.all([
     // The selected period's bills, in full detail.
     // table_id / room_id (+ room_stays.room_id for a room folio) come along so the
     // report can be scoped to the viewer's assigned tables/rooms — see the filter below.
@@ -2564,6 +2646,7 @@ export async function getSalesReport(params?: {
     canSeeCredits ? readAll("credit_payments", "amount, created_at") : Promise.resolve([]),
     // Assignment scope for this viewer (admin ⇒ sees all; else assigned groups/rooms).
     buildVisibilityFilter(ru.restaurant_id, ru),
+    getRunningSales(),
   ]);
 
   // ── Assignment scoping ────────────────────────────────────────────────────────
@@ -2750,6 +2833,7 @@ export async function getSalesReport(params?: {
     to: params?.to ?? null,
     // The week/month/year/all-time cards would each reveal other days' takings.
     overview: todayOnly ? { today: overview.today, week: 0, month: 0, year: 0, total: 0 } : overview,
+    running,
     periodTotal,
     orderCount,
     avgOrderValue,
