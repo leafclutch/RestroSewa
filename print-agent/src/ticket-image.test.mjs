@@ -30,6 +30,13 @@ test("order ticket layout ends with the waiter", () => {
   ]);
 });
 
+test("order notes sit between the total and the waiter", () => {
+  assert.deepEqual(texts(payload({ order_notes: ["less spicy", "less sugar"] })).slice(-4), [
+    "Total items: 3", "NOTE: less spicy", "NOTE: less sugar", "Waiter: Aarav",
+  ]);
+  assert.ok(!texts(payload({ kind: "void", order_notes: ["x"] })).some((t) => t.includes("NOTE")));
+});
+
 test("raster encoding covers every row, inverts pixels, and repeats per copy", () => {
   const out = encodeRasterTicket(Buffer.alloc(72 * 200, 0xff), 576, { copies: 1 });
   assert.equal(out.length, 5 + 2 * 8 + 72 * 200 + 3 + 4);

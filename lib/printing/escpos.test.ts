@@ -6,6 +6,8 @@ import {
   resolvePayloadNumberLine,
   isAgentOnline,
   sanitizeAscii,
+  cleanOrderNote,
+  joinOrderNotes,
   joinWaiters,
   orderTakenBy,
   type PrintTicketPayload,
@@ -176,4 +178,26 @@ test("without OT or bill numbering the number matches the browser ticket's", () 
     resolvePayloadNumberLine(samplePayload({ ot_number: null, bill_number: null, session_id: "abcdef12-0000" })),
     { label: "KOT No", value: "KOT-ABCDEF12-171500" }
   );
+});
+
+test("order notes print at the bottom, above the waiter, one line per order", () => {
+  const payload = samplePayload({ waiter_name: "Aarav", order_notes: ["Momo less spicy", "Tea less sugar"] });
+  const text = renderPlainTextPreview(payload);
+  assert.match(text, /Total items: 5\n-+\nNOTE: Momo less spicy\nNOTE: Tea less sugar\n-+\nWaiter: Aarav/);
+  assert.deepEqual(renderEscPosTicket(payload), renderAgentEscPos(payload));
+});
+
+test("no note, or a cancellation ticket, prints no NOTE line", () => {
+  assert.doesNotMatch(renderPlainTextPreview(samplePayload({ order_notes: [] })), /NOTE/);
+  assert.doesNotMatch(renderPlainTextPreview(samplePayload({ kind: "void", order_notes: ["x"] })), /NOTE/);
+});
+
+test("a typed order note becomes one short line, or nothing", () => {
+  assert.equal(cleanOrderNote("  less spicy\n\n less  sugar "), "less spicy less sugar");
+  assert.equal(cleanOrderNote("   "), null);
+  assert.equal(cleanOrderNote({ evil: true }), null);
+  assert.equal(cleanOrderNote("a".repeat(500))?.length, 200);
+  assert.equal(cleanOrderNote("less\u0000spicy \ud83c"), "less spicy");
+  assert.ok(cleanOrderNote("a".repeat(199) + "🌶🌶")?.endsWith("🌶"));
+  assert.deepEqual(joinOrderNotes(["a", null, "b", "a", undefined]), ["a", "b"]);
 });

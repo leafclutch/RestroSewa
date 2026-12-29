@@ -98,6 +98,12 @@ export function buildTicketLayout(payload) {
       center("Anything not listed here is still wanted.", { size: 11 }, 2);
     } else {
       center(`Total items: ${total}`, { size: 11 });
+      if (payload.order_notes?.length) {
+        divider();
+        for (const note of payload.order_notes) {
+          rows.push({ type: "cells", mt: 0, mb: 0, cells: [cell([run(`NOTE: ${note}`, { bold: true })])] });
+        }
+      }
       if (payload.waiter_name) {
         divider();
         rows.push({ type: "cells", mt: 0, mb: 0, cells: [cell([run(`Waiter: ${payload.waiter_name}`, { bold: true })])] });
