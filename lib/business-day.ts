@@ -166,6 +166,10 @@ function addDaysStr(day: string, n: number): string {
 }
 
 const firstOfMonthStr = (day: string) => `${day.slice(0, 7)}-01`;
+/** The Sunday that starts `day`'s week. Weeks run Sunday to Saturday in every report
+ *  (the staff rota keeps its own Monday week, see lib/rota.ts). */
+const firstOfWeekStr = (day: string) =>
+  addDaysStr(day, -new Date(`${day}T00:00:00Z`).getUTCDay());
 const firstOfYearStr = (day: string) => `${day.slice(0, 4)}-01-01`;
 
 /**
@@ -426,7 +430,7 @@ export function businessPeriodBounds(
     // Week/month/year run up to the end of the current business day, so today's
     // trading is included.
     case "week":
-      return { from: S(addDaysStr(today, -6)), to: tomorrow };
+      return { from: S(firstOfWeekStr(today)), to: tomorrow };
     case "month":
       return { from: S(firstOfMonthStr(today)), to: tomorrow };
     case "year":
@@ -467,7 +471,7 @@ export function businessPeriodDateBounds(
     case "today":
       return { from: today, to: tomorrow };
     case "week":
-      return { from: addDaysStr(today, -6), to: tomorrow };
+      return { from: firstOfWeekStr(today), to: tomorrow };
     case "month":
       return { from: firstOfMonthStr(today), to: tomorrow };
     case "year":

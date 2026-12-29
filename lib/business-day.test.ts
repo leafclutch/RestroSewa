@@ -13,6 +13,7 @@ import {
   businessDayBounds,
   businessDayRule,
   businessPeriodBounds,
+  businessPeriodDateBounds,
   businessToday,
   earlyCloseWindow,
 } from "./business-day.ts";
@@ -243,6 +244,34 @@ test("closing at 9 PM: This Month after 9 PM on the last day is already next mon
   const rule = businessDayRule({ business_closing_hour: 21 });
   const { from } = businessPeriodBounds("month", rule, null, null, npt("2026-10-31", 21, 30));
   assert.equal(from.toISOString(), npt("2026-10-31", 21).toISOString());
+});
+
+// ── This Week: Sunday to Saturday ─────────────────────────────────────────────
+
+test("This Week starts on Sunday, whichever day of the week it is", () => {
+  const rule = businessDayRule({ business_closing_hour: 0 });
+  // 27 Dec 2026 is a Sunday.
+  for (const [day, sunday] of [
+    ["2026-12-26", "2026-12-20"], // Saturday: last day of the week before
+    ["2026-12-27", "2026-12-27"], // Sunday: a new week
+    ["2026-12-29", "2026-12-27"],
+    ["2027-01-02", "2026-12-27"], // Saturday, across the new year
+    ["2027-01-03", "2027-01-03"],
+  ]) {
+    const now = npt(day, 12);
+    const { from, to } = businessPeriodBounds("week", rule, null, null, now);
+    assert.equal(from.toISOString(), npt(sunday, 0).toISOString(), day);
+    assert.equal(to.toISOString(), businessDayBounds(day, rule).to.toISOString(), day);
+    assert.equal(businessPeriodDateBounds("week", rule, now).from, sunday, day);
+  }
+});
+
+test("Sunday 1 AM with a 3 AM close is still Saturday's week", () => {
+  const rule = businessDayRule({ business_closing_hour: 3 });
+  const week = (hh: number) =>
+    businessPeriodBounds("week", rule, null, null, npt("2026-12-27", hh)).from.toISOString();
+  assert.equal(week(1), npt("2026-12-20", 3).toISOString());
+  assert.equal(week(3), npt("2026-12-27", 3).toISOString());
 });
 
 // ── Close today's business ────────────────────────────────────────────────────

@@ -32,7 +32,7 @@ export const PERIOD_LABEL: Record<FinancePeriod, string> = {
  * The day maths itself lives in `lib/business-day.ts` — there used to be four
  * separate copies of it in this codebase and they had already drifted apart
  * (Sales measured "this week" as a rolling 168 hours while this file measured
- * the last 7 days, so the two screens disagreed). One definition, one place.
+ * whole days, so the two screens disagreed). One definition, one place.
  *
  * `hour` is the restaurant's business-day boundary, which every caller already
  * holds as `ru.dayRule`.
