@@ -10,7 +10,7 @@ import { Printer, Loader2 } from "lucide-react";
 
 // Reprints a closed bill for one transaction. Fetches the receipt on demand from
 // the existing payment record — never creates or changes a bill. A bill that went
-// on credit reprints with its CURRENT balance, not as "paid".
+// on credit reprints with the credit as it stood that day, whatever was repaid since.
 export function PaidBillButton({
   paymentId,
   autoOpen = false,
@@ -111,7 +111,8 @@ export function PaidBillButton({
                     customer_name: bill.credit.customer_name,
                     customer_phone: bill.credit.customer_phone,
                     tendered: bill.cash_amount + bill.online_amount + bill.card_amount,
-                    balance: bill.credit.balance,
+                    balance: bill.credit.left_on_bill,
+                    previousDue: bill.credit.previous_due,
                   }
                 : null
             }

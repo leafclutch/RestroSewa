@@ -745,6 +745,25 @@ function CustomerDetailModal({
                               {p.notes}
                             </p>
                           )}
+                          {/* A payment clears the oldest bills first, so one sum can be
+                              spread over several — say where it went. */}
+                          {p.allocation && (p.allocation.bills.length > 0 || p.allocation.opening > 0) && (
+                            <div className="mt-1.5 flex flex-col gap-0.5 text-xs" style={{ color: "var(--color-ink-mute)" }}>
+                              <span>Went to</span>
+                              {p.allocation.opening > 0 && (
+                                <span className="flex justify-between gap-3">
+                                  <span>Opening balance</span>
+                                  <span className="tabular-nums">{cur.money2(p.allocation.opening)}</span>
+                                </span>
+                              )}
+                              {p.allocation.bills.map((a) => (
+                                <span key={a.credit_id} className="flex justify-between gap-3">
+                                  <span>{a.credit_number}</span>
+                                  <span className="tabular-nums">{cur.money2(a.amount)}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <div className="text-right shrink-0">
                           <p className="text-sm font-medium tabular-nums" style={{ color: "var(--color-success)" }}>

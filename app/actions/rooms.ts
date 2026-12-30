@@ -1,6 +1,7 @@
 "use server";
 
 import { createServiceClient } from "@/lib/supabase/service";
+import { creditAtBilling } from "@/lib/credit-at-billing";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
 import { buildVisibilityFilter, resolveViewerScope } from "@/lib/assignments";
 import { hasPermission, NAV_ACCESS, PERMISSIONS, ROOM_ACCESS } from "@/lib/permissions";
@@ -576,12 +577,15 @@ export type RoomStayPayment = {
   total: number;
   cashier_name: string | null;
   paid_at: string;
-  /** Closed with money still owed. `balance` is what is left NOW, after later repayments. */
+  /** Closed with money still owed. */
   credit: {
     credit_number: string;
     customer_name: string;
     customer_phone: string | null;
-    balance: number;
+    /** What this bill left unpaid when it closed. */
+    left_on_bill: number;
+    /** What the customer already owed at that moment. Neither moves with later repayments. */
+    previous_due: number;
   } | null;
 };
 
@@ -799,7 +803,7 @@ async function loadStayPayment(
   const { data: p } = await svc
     .from("payments")
     .select(
-      "id, bill_number, total_amount, discount_amount, membership_id, cash_amount, online_amount, card_amount, payment_method, created_at, created_by, credits ( credit_number, customer_name, customer_phone, balance )"
+      "id, bill_number, total_amount, discount_amount, membership_id, cash_amount, online_amount, card_amount, payment_method, created_at, created_by, credits ( credit_number, customer_name, customer_phone, customer_id, seq_no, created_at, bill_amount, down_payment )"
     )
     .eq("session_id", sessionId)
     .order("created_at", { ascending: false })
@@ -837,7 +841,7 @@ async function loadStayPayment(
           credit_number: credit.credit_number,
           customer_name: credit.customer_name,
           customer_phone: credit.customer_phone ?? null,
-          balance: Number(credit.balance),
+          ...(await creditAtBilling(svc, credit)),
         }
       : null,
   };

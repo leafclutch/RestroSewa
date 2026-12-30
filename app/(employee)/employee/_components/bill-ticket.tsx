@@ -43,16 +43,18 @@ export type BillPayment = {
   card?: number;
 };
 
-// Present only for a bill closed with money still owed. A credit bill is billed
-// in full — this is what's left of it.
+// Present only for a bill closed with money still owed. Every figure is as it stood when
+// the bill closed: a bill is a record of its day, so later repayments never change it.
 export type BillCredit = {
   credit_number: string;
   customer_name: string;
   customer_phone?: string | null;
   /** Handed over at billing time. */
   tendered: number;
-  /** Still owed right now (after any later repayments). */
+  /** What this bill left unpaid. */
   balance: number;
+  /** What the customer already owed before this bill. */
+  previousDue?: number;
 };
 
 export const shortId = (id: string) => id.slice(0, 8).toUpperCase();
@@ -573,6 +575,8 @@ export function BillTicket({
   // subtotal, tax, service and discount all still print their own derived values.
   const grandTotal = grandTotalOverride ?? taxable + tax + service;
 
+  const previousDue = credit?.previousDue ?? 0;
+
   // Show the tender split whenever the bill was settled with more than one.
   const parts = payment
     ? [
@@ -746,10 +750,26 @@ export function BillTicket({
             value={credit.tendered > 0 ? "PARTIALLY PAID" : "ON CREDIT"}
             bold
           />
-          {credit.tendered > 0 && <Line label="Paid at billing" value={cur.money2(credit.tendered)} />}
+          {credit.tendered > 0 && (
+            <Line
+              // Several tenders are spelled out on the split line below instead.
+              label={parts.length === 1 ? `Paid (${parts[0].label})` : "Paid"}
+              value={cur.money2(credit.tendered)}
+            />
+          )}
           {tenderSplit && <div style={{ fontSize: 11, textAlign: "right" }}>{tenderSplit}</div>}
+          {previousDue > 0 && (
+            <>
+              <Line label="Left on this bill" value={cur.money2(credit.balance)} />
+              <Line label="Previous credit" value={cur.money2(previousDue)} />
+            </>
+          )}
           <div style={{ borderTop: "1px solid #000", margin: "6px 0" }} />
-          <Line label="BALANCE DUE" value={cur.money2(credit.balance)} bold />
+          <Line
+            label={previousDue > 0 ? "TOTAL CREDIT" : "BALANCE DUE"}
+            value={cur.money2(credit.balance + previousDue)}
+            bold
+          />
           {credit.customer_phone && (
             <div style={{ fontSize: 11, marginTop: 4 }}>Ph: {credit.customer_phone}</div>
           )}
