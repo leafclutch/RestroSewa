@@ -425,6 +425,14 @@ function CustomerDetailModal({
                   borderColor: settled ? "color-mix(in srgb, var(--color-success) 27%, transparent)" : "color-mix(in srgb, var(--color-warning) 27%, transparent)",
                 }}
               >
+                {detail.opening_balance !== 0 && (
+                  <div className="flex items-center justify-between text-sm">
+                    <span style={{ color: "var(--color-ink-mute)" }}>Previous balance</span>
+                    <span className="tabular-nums" style={{ color: "var(--color-ink)" }}>
+                      {cur.money2(detail.opening_balance)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-sm">
                   <span style={{ color: "var(--color-ink-mute)" }}>Billed on credit</span>
                   <span className="tabular-nums" style={{ color: "var(--color-ink)" }}>
@@ -437,6 +445,14 @@ function CustomerDetailModal({
                     − {cur.money2(detail.total_paid)}
                   </span>
                 </div>
+                {detail.total_discount > 0 && (
+                  <div className="flex items-center justify-between text-sm">
+                    <span style={{ color: "var(--color-ink-mute)" }}>Discount given</span>
+                    <span className="tabular-nums" style={{ color: "var(--color-ink)" }}>
+                      − {cur.money2(detail.total_discount)}
+                    </span>
+                  </div>
+                )}
                 <div
                   className="flex items-center justify-between pt-1.5 border-t"
                   style={{ borderColor: settled ? "color-mix(in srgb, var(--color-success) 13%, transparent)" : "color-mix(in srgb, var(--color-warning) 20%, transparent)" }}
@@ -752,7 +768,7 @@ function CustomerDetailModal({
                               <span>Went to</span>
                               {p.allocation.opening > 0 && (
                                 <span className="flex justify-between gap-3">
-                                  <span>Opening balance</span>
+                                  <span>Previous balance</span>
                                   <span className="tabular-nums">{cur.money2(p.allocation.opening)}</span>
                                 </span>
                               )}

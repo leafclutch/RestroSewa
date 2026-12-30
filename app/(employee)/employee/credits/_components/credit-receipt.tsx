@@ -71,8 +71,10 @@ export function CreditReceiptButton({ customerId }: { customerId: string }) {
             customerPhone={receipt.customer.phone}
             openedAt={new Date(receipt.customer.created_at)}
             location={`${receipt.customer.bill_count} bill${receipt.customer.bill_count !== 1 ? "s" : ""}`}
+            openingBalance={receipt.customer.opening_balance}
             billAmount={receipt.customer.total_billed}
             paidAmount={receipt.customer.total_paid}
+            discountAmount={receipt.customer.total_discount}
             balance={receipt.customer.balance}
             notes={null}
             // The down payments taken at billing, then every repayment since —

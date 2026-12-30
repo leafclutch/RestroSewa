@@ -816,8 +816,10 @@ export function CreditReceiptTicket({
   customerPhone,
   openedAt,
   location,
+  openingBalance,
   billAmount,
   paidAmount,
+  discountAmount,
   balance,
   history,
   notes,
@@ -828,8 +830,12 @@ export function CreditReceiptTicket({
   customerPhone: string | null;
   openedAt: Date;
   location: string;
+  /** Owed from before these bills. */
+  openingBalance: number;
   billAmount: number;
   paidAmount: number;
+  /** Written off on repayments. */
+  discountAmount: number;
   balance: number;
   history: CreditReceiptEntry[];
   notes: string | null;
@@ -857,8 +863,10 @@ export function CreditReceiptTicket({
       <Line label="Opened" value={openedAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} />
       <Divider />
 
-      <Line label="Original bill" value={cur.money2(billAmount)} />
-      <Line label="Total paid" value={cur.money2(paidAmount)} />
+      {openingBalance !== 0 && <Line label="Previous balance" value={cur.money2(openingBalance)} />}
+      <Line label="Billed on credit" value={cur.money2(billAmount)} />
+      <Line label="Total paid" value={`- ${cur.money2(paidAmount)}`} />
+      {discountAmount > 0 && <Line label="Discount given" value={`- ${cur.money2(discountAmount)}`} />}
       <div style={{ borderTop: "1px solid #000", margin: "6px 0" }} />
       <Line label={settled ? "BALANCE" : "BALANCE DUE"} value={cur.money2(balance)} bold />
       <Divider />

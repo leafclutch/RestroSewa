@@ -68,10 +68,14 @@ export type CreditPaymentEntry = {
 };
 
 export type CreditCustomerDetail = CreditCustomer & {
+  /** Owed from before the bills below: an imported or carried-over balance. */
+  opening_balance: number;
   /** Total billed to this customer on credit, all time. */
   total_billed: number;
   /** Total collected from them, all time (down payments + repayments). */
   total_paid: number;
+  /** Total written off on repayments. opening + billed - paid - this = balance. */
+  total_discount: number;
   bills: CreditBill[];
   payments: CreditPaymentEntry[];
 };
@@ -260,7 +264,7 @@ export async function getCreditDetail(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: c } = await (service as any)
     .from("credit_customers")
-    .select(ACCOUNT_SELECT)
+    .select(`${ACCOUNT_SELECT}, opening_balance`)
     .eq("id", customerId)
     .eq("restaurant_id", ru.restaurant_id) // tenant isolation
     .maybeSingle();
@@ -339,12 +343,14 @@ export async function getCreditDetail(
 
   return {
     ...toAccount(c),
+    opening_balance: Number(c.opening_balance ?? 0),
     total_billed: bills.reduce((s, b) => s + b.bill_amount, 0),
     // What they've actually handed over: the down payments taken at billing plus
     // every repayment since.
     total_paid:
       bills.reduce((s, b) => s + b.down_payment, 0) +
       payRows.reduce((s, p) => s + Number(p.amount), 0),
+    total_discount: payRows.reduce((s, p) => s + Number(p.discount_amount ?? 0), 0),
     bills,
     payments: payRows.map((p) => ({
       id: p.id,
