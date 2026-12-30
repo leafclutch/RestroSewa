@@ -6,10 +6,15 @@ import type { SalesPeriod, SalesReport, SalesTxn } from "@/app/actions/pos";
 import { NO_RUNNING_SALES, type RunningSales } from "@/lib/running-sales";
 import { SETTLEMENT_COLOR, SETTLEMENT_LABEL } from "@/lib/credits";
 import type { CreditStats } from "@/lib/credits";
+import { firstRows } from "@/lib/show-more";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { PaidBillButton } from "./paid-bill";
 import { TenderEditButton } from "./tender-edit";
 import { useCurrency } from "@/components/currency-provider";
+
+// Bills listed at first, and added by each tap of "Show more". A month is over a thousand
+// bills, which is slow to draw on a till. Only the list is cut: totals count every bill.
+const BILLS_STEP = 100;
 
 // Fallback for a report that predates credits (a stale client-router payload).
 const EMPTY_CREDIT_STATS: CreditStats = {
@@ -285,6 +290,8 @@ export function SalesView({
   const [period, setPeriod] = useState<SalesPeriod>(initial.period);
   const [customFrom, setCustomFrom] = useState<string>(initial.from ?? "");
   const [customTo, setCustomTo] = useState<string>(initial.to ?? "");
+  // Kept across live refreshes, so a bill closed elsewhere doesn't fold the list back up.
+  const [shown, setShown] = useState(BILLS_STEP);
   const [loading, startTransition] = useTransition();
   const [exporting, setExporting] = useState(false);
   const activeRef = useRef(true);
@@ -349,11 +356,13 @@ export function SalesView({
 
   const selectPeriod = useCallback((p: SalesPeriod) => {
     setPeriod(p);
+    setShown(BILLS_STEP);
     if (p !== "custom") load(p);
   }, [load]);
 
   const applyCustom = useCallback(() => {
     if (!customFrom && !customTo) return;
+    setShown(BILLS_STEP);
     load("custom", customFrom || undefined, customTo || undefined);
   }, [customFrom, customTo, load]);
 
@@ -409,6 +418,10 @@ export function SalesView({
     () => groupByDate(report.transactions, report.businessToday, report.businessYesterday, grain),
     [report.transactions, report.businessToday, report.businessYesterday, grain]
   );
+  const totalBills = report.transactions.length;
+  // Always reach the just-closed bill, or there would be no row to scroll to.
+  const limit = Math.max(shown, report.transactions.findIndex((t) => t.id === highlightTxnId) + 1);
+  const visibleGroups = useMemo(() => firstRows(groups, limit), [groups, limit]);
 
   // A report cached by the client router from before credits existed has no
   // `credit` field, so don't assume it's there — an undefined read would take the
@@ -642,7 +655,7 @@ export function SalesView({
           </div>
         ) : (
           <div className="flex flex-col gap-4">
-            {groups.map((g) => (
+            {visibleGroups.map((g) => (
               <div key={g.label}>
                 <div className="flex items-center justify-between mb-2 px-1">
                   <p className="text-xs font-medium" style={{ color: "var(--color-ink)" }}>{g.label}</p>
@@ -651,7 +664,7 @@ export function SalesView({
                   </p>
                 </div>
                 <div className="flex flex-col gap-2">
-                  {g.items.map((t) => (
+                  {g.visible.map((t) => (
                     <TxnCard
                       key={t.id}
                       txn={t}
@@ -663,6 +676,21 @@ export function SalesView({
                 </div>
               </div>
             ))}
+            {limit < totalBills && (
+              <div className="flex flex-col items-center gap-2">
+                <p className="text-xs tabular-nums" style={{ color: "var(--color-ink-mute)" }}>
+                  Showing {limit} of {totalBills} bills
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShown(limit + BILLS_STEP)}
+                  className="w-full h-11 rounded-xl border text-sm font-medium transition-colors hover:bg-canvas-soft"
+                  style={{ borderColor: "var(--color-hairline)", background: "var(--color-canvas)", color: "var(--color-ink)" }}
+                >
+                  Show {Math.min(BILLS_STEP, totalBills - limit)} more
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
