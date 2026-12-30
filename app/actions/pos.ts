@@ -2783,7 +2783,9 @@ export async function getSalesReport(params?: {
 
   const avgOrderValue = orderCount > 0 ? periodTotal / orderCount : 0;
 
-  const transactions: SalesTxn[] = inRange.slice(0, 200).map((p) => {
+  // Every bill in the period: the screen lists them a step at a time, but a cut here would
+  // hide the rest for good and understate the oldest day's total.
+  const transactions: SalesTxn[] = inRange.map((p) => {
     const value = Number(p.total_amount ?? p.amount ?? 0);
     const cash = Number(p.cash_amount ?? 0);
     const online = Number(p.online_amount ?? 0);
@@ -2854,8 +2856,7 @@ export async function getSalesReport(params?: {
 // ─── Sales CSV Export ─────────────────────────────────────────────────────────
 // Exports the sales transactions for the SAME filter the Sales screen is showing
 // (period or custom range). Reuses `resolveSalesRange` + the `payments` table, so
-// numbers match the dashboard exactly. Unlike the on-screen list this is not
-// capped at 200 rows. Self-authing + sales-permission gated.
+// numbers match the dashboard exactly. Self-authing + sales-permission gated.
 
 const SALES_METHOD_LABEL: Record<string, string> = {
   cash: "Cash",

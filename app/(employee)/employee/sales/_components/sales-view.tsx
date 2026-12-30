@@ -14,7 +14,7 @@ import { useCurrency } from "@/components/currency-provider";
 
 // Bills listed at first, and added by each tap of "Show more". A month is over a thousand
 // bills, which is slow to draw on a till. Only the list is cut: totals count every bill.
-const BILLS_STEP = 100;
+const BILLS_STEP = 200;
 
 // Fallback for a report that predates credits (a stale client-router payload).
 const EMPTY_CREDIT_STATS: CreditStats = {
