@@ -83,6 +83,9 @@ function OtCard({ row, onPrint }: { row: OtRow; onPrint: () => void }) {
             </span>
           ))}
         </p>
+        {row.orderNotes.map((n) => (
+          <p key={n} className="text-xs mt-1 italic" style={{ color: "var(--color-ink-mute)", overflowWrap: "anywhere" }}>Note: {n}</p>
+        ))}
         {cancelled > 0 && (
           <p className="text-xs mt-1" style={{ color: "var(--color-ruby)" }}>{cancelled} cancelled later</p>
         )}
@@ -111,6 +114,7 @@ function OtPrint({ row, restaurant, onClose }: { row: OtRow; restaurant: OtRepor
       customer_name: row.customer_name,
       customer_phone: row.customer_phone,
       waiterByOrderId: row.waiterByOrderId,
+      notesByOrderId: row.notesByOrderId,
     },
     restaurant: { ...restaurant, address: null, contact_phone: null, pan_vat_number: null },
     staffName: row.printed_by ?? "",

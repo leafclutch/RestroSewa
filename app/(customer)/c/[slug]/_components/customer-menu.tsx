@@ -83,6 +83,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useCurrency } from "@/components/currency-provider";
+import { ORDER_NOTE_MAX } from "@/lib/printing/ticket-payload";
 import { allergyFlagsForCart, type AllergyFlag } from "@/lib/allergy";
 import { MenuPhotos } from "./menu-photos";
 import type { MenuImage } from "@/app/actions/menu-images";
@@ -1351,6 +1352,8 @@ function CartDrawer({
   count,
   onAdd,
   onRemove,
+  note,
+  onNote,
   onPlace,
   placing,
 }: {
@@ -1363,6 +1366,8 @@ function CartDrawer({
   count: number;
   onAdd: (key: LineKey) => void;
   onRemove: (key: LineKey) => void;
+  note: string;
+  onNote: (note: string) => void;
   onPlace: () => void;
   placing: boolean;
 }) {
@@ -1428,6 +1433,19 @@ function CartDrawer({
       </div>
       {entries.length > 0 && (
         <div className="px-4 py-4 border-t flex flex-col gap-3" style={{ borderColor: "var(--color-hairline)" }}>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs" style={{ color: "var(--color-ink-mute)" }}>Note for kitchen (optional)</span>
+            {/* text-base: anything under 16px makes an iPhone zoom in on focus. */}
+            <input
+              value={note}
+              onChange={(e) => onNote(e.target.value)}
+              maxLength={ORDER_NOTE_MAX}
+              autoComplete="off"
+              placeholder="e.g. momo less spicy, tea less sugar"
+              className="h-11 rounded-xl border px-3 text-base"
+              style={{ background: "var(--color-canvas)", borderColor: "var(--color-hairline)", color: "var(--color-ink)" }}
+            />
+          </label>
           <div className="flex items-center justify-between text-sm">
             <span style={{ color: "var(--color-ink-mute)" }}>Subtotal</span>
             <span className="tabular font-semibold" style={{ color: "var(--color-ink)" }}>{cur.money(total)}</span>
@@ -1657,6 +1675,7 @@ export function CustomerMenu({
   const [pendingAddItemId, setPendingAddItemId] = useState<string | null>(null);
   // The item whose variant sheet is open ("Choose a size").
   const [picking, setPicking] = useState<MenuItemRow | null>(null);
+  const [orderNote, setOrderNote] = useState("");
   const [placing, setPlacing] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(false);
   // Items in the cart that carry allergy info, while the allergy check is open.
@@ -1962,7 +1981,7 @@ export function CustomerMenu({
     // (staff approved / opened it) the order flows straight to the kitchen;
     // otherwise it opens a pending session and raises an activation request.
     if (noPin) {
-      const res = await requestTableActivation(restaurantId, tableId, roomId, orderItems);
+      const res = await requestTableActivation(restaurantId, tableId, roomId, orderItems, orderNote);
       setPlacing(false);
       if (res.status === "error") {
         pushToast({ tone: "info", title: "Couldn't send your order", body: res.error ?? "Please try again", Icon: Info });
@@ -1970,6 +1989,7 @@ export function CustomerMenu({
       }
       if (res.sessionId) setActiveSessionId(res.sessionId);
       setCart(new Map());
+      setOrderNote("");
       setShowCart(false);
 
       if (res.status === "approved") {
@@ -1994,11 +2014,12 @@ export function CustomerMenu({
       return;
     }
 
-    const result = await submitCustomerOrder(sid, restaurantId, orderItems);
+    const result = await submitCustomerOrder(sid, restaurantId, orderItems, orderNote);
     if (result.error) {
       pushToast({ tone: "info", title: "Order failed", body: result.error, Icon: Info });
     } else {
       setCart(new Map());
+      setOrderNote("");
       setShowCart(false);
       setOrderSuccess(true);
       // Desktop-only: on mobile the bottom success bar is the single confirmation
@@ -2525,6 +2546,8 @@ export function CustomerMenu({
         count={cartCount}
         onAdd={addByKey}
         onRemove={removeByKey}
+        note={orderNote}
+        onNote={setOrderNote}
         onPlace={requestPlaceOrder}
         placing={placing}
       />

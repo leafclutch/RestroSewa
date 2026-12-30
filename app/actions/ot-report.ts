@@ -45,7 +45,7 @@ const TICKET_SELECT = `id, kind, ot_number, prefix, printed_at, location_label, 
   sessions ( type, room_id, bill_number, customer_name, customer_phone,
     restaurant_tables ( number ), rooms ( number ) ),
   session_order_items ( id, item_name, item_price, quantity, cancelled_quantity, notes,
-    is_custom, order_id, created_at, session_orders ( via_qr, restaurant_users ( display_name ) ),
+    is_custom, order_id, created_at, session_orders ( via_qr, notes, restaurant_users ( display_name ) ),
     session_order_item_cancellations ( qty, cancelled_at ) ),
   session_order_item_cancellations ( id, qty, cancelled_at,
     session_order_items ( id, item_name, is_custom ) )`;
@@ -145,7 +145,7 @@ export async function exportOtCsv(
 
   const header = [
     "Date & Time", "OT Number", "Type", "Station", "Table/Room", "Customer", "Waiter", "Printed By",
-    "Items", "Total Qty", "Cancelled Qty",
+    "Items", "Total Qty", "Cancelled Qty", "Order Note",
   ];
   const lines = [header.map(otCsvCell).join(",")];
 
@@ -175,6 +175,7 @@ export async function exportOtCsv(
           isVoid
             ? r.voidLines.reduce((s, l) => s + l.qty, 0)
             : r.items.reduce((s, i) => s + i.cancelled, 0),
+          r.orderNotes.join("; "),
         ]
           .map(otCsvCell)
           .join(",")

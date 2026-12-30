@@ -7,6 +7,7 @@ import { emitTableActivationRequest, emitNewOrder } from "@/lib/notify";
 import { notifyStaff, notifyGuestReport } from "@/lib/push/send";
 import { parseReportInput, REPORT_LIMITS } from "@/lib/guest-reports";
 import { resolveOrderItems } from "@/lib/order-items";
+import { cleanOrderNote } from "@/lib/printing/ticket-payload";
 import { enqueueAutoPrintForOrder } from "@/lib/printing/auto-enqueue";
 
 export type CustomerOrderItem = {
@@ -193,7 +194,8 @@ async function insertSessionOrder(
   service: any,
   sessionId: string,
   restaurantId: string,
-  items: CustomerCartItem[]
+  items: CustomerCartItem[],
+  note?: string
 ): Promise<{ orderId: string | null; error?: string }> {
   // Re-price against the menu before anything is written. A rejection here is a
   // real answer for the guest ("that's out of stock"), not a generic failure.
@@ -202,7 +204,7 @@ async function insertSessionOrder(
 
   const { data: order, error: orderErr } = await service
     .from("session_orders")
-    .insert({ session_id: sessionId, restaurant_id: restaurantId, created_by: null })
+    .insert({ session_id: sessionId, restaurant_id: restaurantId, created_by: null, notes: cleanOrderNote(note) })
     .select("id")
     .single();
   if (orderErr || !order) return { orderId: null, error: "Failed to create order." };
@@ -247,7 +249,8 @@ export async function requestTableActivation(
   restaurantId: string,
   tableId: string | null,
   roomId: string | null,
-  items: CustomerCartItem[]
+  items: CustomerCartItem[],
+  note?: string
 ): Promise<ActivationRequestResult> {
   if (!items.length) return { status: "error", sessionId: null, error: "No items in cart." };
 
@@ -285,7 +288,7 @@ export async function requestTableActivation(
   // Table already activated by staff → order flows straight to the kitchen, no
   // re-verification.
   if (open && open.status === "active") {
-    const { orderId, error } = await insertSessionOrder(service, open.id, restaurantId, items);
+    const { orderId, error } = await insertSessionOrder(service, open.id, restaurantId, items, note);
     if (!orderId) {
       return { status: "error", sessionId: open.id, error: error ?? "Failed to create order." };
     }
@@ -321,7 +324,8 @@ export async function requestTableActivation(
     service,
     sessionId,
     restaurantId,
-    items
+    items,
+    note
   );
   if (!orderId) {
     return { status: "error", sessionId, error: itemsError ?? "Failed to create order." };
@@ -452,7 +456,8 @@ export async function checkSessionActive(
 export async function submitCustomerOrder(
   sessionId: string,
   restaurantId: string,
-  items: CustomerCartItem[]
+  items: CustomerCartItem[],
+  note?: string
 ): Promise<{ error?: string }> {
   if (!items.length) return { error: "No items in cart." };
 
@@ -469,7 +474,7 @@ export async function submitCustomerOrder(
   if (session.restaurant_id !== restaurantId) return { error: "Invalid session." };
   if (!(await restaurantIsLive(service, restaurantId))) return { error: PAUSED };
 
-  const { orderId, error } = await insertSessionOrder(service, sessionId, restaurantId, items);
+  const { orderId, error } = await insertSessionOrder(service, sessionId, restaurantId, items, note);
   if (!orderId) return { error: error ?? "Failed to create order." };
 
   // The order appears in the staff Orders queue directly (driven by order rows) —

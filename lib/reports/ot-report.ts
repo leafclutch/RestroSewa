@@ -1,5 +1,5 @@
 import { cancelledBeforePrint, frozenLocation } from "../printing/issued-ticket.ts";
-import { joinWaiters, orderTakenBy, resolvePayloadNumberLine } from "../printing/ticket-payload.ts";
+import { joinOrderNotes, joinWaiters, orderTakenBy, resolvePayloadNumberLine } from "../printing/ticket-payload.ts";
 import { ticketCodeOf } from "../workstations/ticket-code.ts";
 
 export type OtItem = {
@@ -41,6 +41,9 @@ export type OtRow = {
   printed_by: string | null;
   waiter: string | null;
   waiterByOrderId: Record<string, string | null>;
+  /** Notes typed when ordering, for the whole order rather than one dish. */
+  orderNotes: string[];
+  notesByOrderId: Record<string, string | null>;
   items: OtItem[];
   voidLines: OtVoidLine[];
 };
@@ -79,9 +82,12 @@ export function toOtRow(
     a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1;
 
   const waiterByOrderId: Record<string, string | null> = {};
+  const notesByOrderId: Record<string, string | null> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const items: OtItem[] = [...((t.session_order_items ?? []) as any[])].sort(byTime).map((i) => {
-    waiterByOrderId[i.order_id] = orderTakenBy(one(i.session_orders) ?? {});
+    const order = one(i.session_orders) ?? {};
+    waiterByOrderId[i.order_id] = orderTakenBy(order);
+    notesByOrderId[i.order_id] = order.notes ?? null;
     const beforePrint = cancelledBeforePrint(i.session_order_item_cancellations, t.printed_at);
     return {
       id: i.id,
@@ -146,6 +152,8 @@ export function toOtRow(
     printed_by: one(t.restaurant_users)?.display_name ?? null,
     waiter: joinWaiters(items.map((i) => waiterByOrderId[i.order_id])),
     waiterByOrderId,
+    orderNotes: joinOrderNotes(items.map((i) => notesByOrderId[i.order_id])),
+    notesByOrderId,
     items,
     voidLines,
   };

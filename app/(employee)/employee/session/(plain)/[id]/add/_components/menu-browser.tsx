@@ -13,6 +13,7 @@ import { FoodMark } from "@/components/ui/food-mark";
 import { assignCategoryHues, styleOf } from "@/lib/category-colors";
 import { ListPlus, Minus, Plus, Search, ShoppingBag, SquarePen, TriangleAlert, X } from "lucide-react";
 import { useCurrency } from "@/components/currency-provider";
+import { ORDER_NOTE_MAX } from "@/lib/printing/ticket-payload";
 
 // A staff-typed off-menu line held in the cart before submit. `price` is a string while
 // being typed; it's parsed to a number only when the order is placed. `workstation_id` null
@@ -110,6 +111,8 @@ export function MenuBrowser({
   const [cQty, setCQty] = useState(1);
   const [cNote, setCNote] = useState("");
   const [cStation, setCStation] = useState<string>("");
+  // For the whole order; prints at the bottom of its KOT/BOT.
+  const [orderNote, setOrderNote] = useState("");
 
   // `submitOrder` no longer redirects on success (it can't — this component may
   // be mounted in a persistent split-view pane, not a standalone page) — it
@@ -122,6 +125,7 @@ export function MenuBrowser({
     if (wasPending.current && !pending && !(state && "error" in state)) {
       setCart(new Map());
       setCustomLines([]);
+      setOrderNote("");
       if (onOrderPlaced) onOrderPlaced();
       else router.push(returnHref ?? `/employee/session/${sessionId}`);
     }
@@ -286,6 +290,7 @@ export function MenuBrowser({
     fd.set("session_id", sessionId);
     fd.set("items", JSON.stringify(cartItems));
     fd.set("custom_items", JSON.stringify(custom));
+    fd.set("note", orderNote);
     // dispatch must be called inside startTransition (React 19 rule)
     startTransition(() => dispatch(fd));
   }
@@ -880,6 +885,15 @@ export function MenuBrowser({
               </div>
             ))}
           </div>
+
+          <Input
+            value={orderNote}
+            maxLength={ORDER_NOTE_MAX}
+            autoComplete="off"
+            aria-label="Note for kitchen (optional)"
+            placeholder="Note for kitchen — e.g. momo less spicy"
+            onChange={(e) => setOrderNote(e.target.value)}
+          />
 
           {state?.error && (
             <p className="text-xs" style={{ color: "var(--color-ruby)" }}>{state.error}</p>

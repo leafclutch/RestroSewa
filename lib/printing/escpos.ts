@@ -255,6 +255,13 @@ export function renderEscPosTicket(payload: PrintTicketPayload): Uint8Array {
   } else {
     const totalItems = items.reduce((sum, it) => sum + Number(it.quantity || 0), 0);
     singleCopy.line(`Total items: ${totalItems}`);
+    if (payload.order_notes?.length) {
+      singleCopy.divider(cols).cmd(CMD_BOLD_ON);
+      for (const note of payload.order_notes) {
+        for (const l of wrapText(`NOTE: ${note}`, cols)) singleCopy.line(l);
+      }
+      singleCopy.cmd(CMD_BOLD_OFF);
+    }
     if (payload.waiter_name) {
       singleCopy.divider(cols).cmd(CMD_BOLD_ON);
       for (const l of wrapText(`Waiter: ${payload.waiter_name}`, cols)) singleCopy.line(l);

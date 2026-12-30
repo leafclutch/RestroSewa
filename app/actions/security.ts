@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { requireAdminOrPermission, requireRestaurantAdmin, requireRestaurantStaff } from "@/lib/auth/guards";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { revalidateRestaurantInfo } from "@/lib/restaurant-info";
 import {
   verifySecurityPin,
@@ -488,18 +489,26 @@ export async function updateExtraExpense(
     // pot negative. The balance is measured WITHOUT this row, since this row is
     // about to be replaced.
     if (wasWithdrawal) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: rows } = await (svc as any)
-        .from("extra_expenses")
-        .select("id, amount")
-        .eq("restaurant_id", restaurantUser.restaurant_id)
-        .eq("saving_title_id", savingTitleId);
+      const rows = await fetchAllRows<{ id: string; amount: number }>((a, b) =>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (svc as any)
+          .from("extra_expenses")
+          .select("id, amount", { count: "exact" })
+          .eq("restaurant_id", restaurantUser.restaurant_id)
+          .eq("saving_title_id", savingTitleId)
+          .order("created_at")
+          .order("id")
+          .range(a, b)
+      ).catch(() => null);
+      if (!rows) {
+        return { error: "Could not check this saving's balance. Please try again." };
+      }
       // Includes the pot's opening balance, exactly as `withdrawSaving` does —
       // if these two measured "held" differently, an amount accepted on create
       // would be refused on edit.
       const heldWithoutThis =
         Number(title.opening_amount ?? 0) +
-        ((rows ?? []) as { id: string; amount: number }[])
+        rows
           .filter((r) => r.id !== expenseId)
           .reduce((s, r) => s + Number(r.amount ?? 0), 0);
       if (Math.abs(amount) > heldWithoutThis + 0.005) {

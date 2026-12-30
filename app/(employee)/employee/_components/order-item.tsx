@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { cancelOrderItem, updateOrderItemStatus } from "@/app/actions/pos";
-import type { OrderItemRow } from "@/app/actions/pos";
+import type { OrderItemRow, SessionDetail } from "@/app/actions/pos";
+import { joinOrderNotes } from "@/lib/printing/ticket-payload";
 import {
   activeQuantity,
   cancelledQuantity,
@@ -29,6 +30,21 @@ const STATUS_COLOR: Record<string, string> = {
   pending: "#f97316",
   served: "var(--color-ink-mute)",
 };
+
+/** The notes typed with the orders these lines came from, under the list of items. */
+export function OrderNotes({ session }: { session: Pick<SessionDetail, "items" | "notesByOrderId"> }) {
+  const notes = joinOrderNotes(session.items.map((i) => session.notesByOrderId[i.order_id]));
+  if (notes.length === 0) return null;
+  return (
+    <div className="px-4 py-2.5 border-t flex flex-col gap-0.5" style={{ borderColor: "var(--color-hairline)" }}>
+      {notes.map((n) => (
+        <p key={n} className="text-xs font-medium" style={{ color: "var(--color-ink)", overflowWrap: "anywhere" }}>
+          Note: {n}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 export function OrderItem({
   item,

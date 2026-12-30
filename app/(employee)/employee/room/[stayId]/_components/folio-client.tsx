@@ -26,7 +26,7 @@ import { CancelStayForm } from "@/app/(admin)/admin/rooms/_components/cancel-sta
 import { formatDateTime } from "@/lib/format-time";
 import { Button } from "@/components/ui/button";
 import { RealtimeRefresh } from "@/components/realtime-refresh";
-import { OrderItem } from "@/app/(employee)/employee/_components/order-item";
+import { OrderItem, OrderNotes } from "@/app/(employee)/employee/_components/order-item";
 import { SessionPrintButtons } from "@/app/(employee)/employee/session/(split)/[id]/_components/print-tickets";
 import type { RestaurantInfo, PrintStation } from "@/app/(employee)/employee/session/(split)/[id]/_components/print-tickets";
 import { PrintModal, BillTicket, ticketNumber } from "@/app/(employee)/employee/_components/bill-ticket";
@@ -1703,6 +1703,7 @@ export function FolioClient({
               {servedItems.map((i) => (
                 <OrderItem key={i.id} item={i} />
               ))}
+              <OrderNotes session={session} />
             </>
           )}
 

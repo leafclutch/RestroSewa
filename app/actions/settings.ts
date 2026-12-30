@@ -594,7 +594,7 @@ export type ReportDeliveryRow = {
 // (the report exposes takings), matching the rest of Settings.
 //
 // `period` narrows by `period_key` — the business date the REPORT covers, not
-// when it was sent — so "This Week" means "the last 7 days of reports", matching
+// when it was sent — so "This Week" means "reports for days since Sunday", matching
 // what the row itself is about. Bounds come from `historyPeriodDateBounds`,
 // which stays in YYYY-MM-DD string space end to end — `period_key` is a
 // calendar day with no time component, and reconstructing a date string from a

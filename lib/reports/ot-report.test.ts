@@ -25,6 +25,14 @@ test("an order ticket keeps what was sent, in order, with who took it", () => {
   assert.deepEqual(r.items.map((i) => [i.item_name, i.quantity, i.cancelled]), [["Momo", 3, 1], ["Coke", 1, 0]]);
 });
 
+test("an order ticket carries each order's note once", () => {
+  const [coke, momo] = base.session_order_items;
+  const withNote = (i: typeof coke, notes: string | null) => ({ ...i, session_orders: { ...i.session_orders, notes } });
+  const r = toOtRow({ ...base, session_order_items: [withNote(coke, null), withNote(momo, "less spicy"), { ...withNote(momo, "less spicy"), id: "c" }] }, opts);
+  assert.deepEqual(r.orderNotes, ["less spicy"]);
+  assert.deepEqual(r.notesByOrderId, { o1: "less spicy", o2: null });
+});
+
 test("a cancellation ticket lists the cancelled units", () => {
   const r = toOtRow({ ...base, kind: "void", session_order_items: [], session_order_item_cancellations: [
     { id: "c1", qty: 2, cancelled_at: "1", session_order_items: { id: "a", item_name: "Momo", is_custom: false } },

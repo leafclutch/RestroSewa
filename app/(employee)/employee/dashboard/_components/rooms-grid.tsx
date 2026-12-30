@@ -7,6 +7,7 @@ import { checkInRoom, markRoomClean } from "@/app/actions/rooms";
 import type { RoomOverview } from "@/app/actions/rooms";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { STATUS_STYLE } from "@/lib/status-colors";
+import { useNow } from "@/lib/use-now";
 import { SECTION_ACCENT } from "@/lib/section-colors";
 import { usePublishSectionBadges } from "./section-badges";
 import { Button } from "@/components/ui/button";
@@ -30,25 +31,6 @@ function untilNextNight(boundary: string): string {
   const h = Math.floor(left / (60 * 60 * 1000));
   const m = Math.floor((left % (60 * 60 * 1000)) / (60 * 1000));
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
-}
-
-/**
- * A countdown cannot be server-rendered. It is derived from `Date.now()`, so the
- * server's answer is already stale by the time the browser hydrates, and React
- * refuses to reconcile the two. There is no correct value to send in the HTML —
- * so send none, and fill it in once we're on the client, where "now" means now.
- *
- * It then re-ticks every minute, which the old version never did: the card used
- * to freeze at whatever the countdown said when the page loaded.
- */
-function useNow(everyMs = 60_000): number | null {
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => {
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(t);
-  }, [everyMs]);
-  return now;
 }
 
 // Shared with the tables grid and the admin rooms page — one palette, so "orange" means

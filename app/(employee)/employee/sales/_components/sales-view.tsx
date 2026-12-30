@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { getSalesReport, exportSalesCsv } from "@/app/actions/pos";
+import { getSalesReport, getRunningSales, exportSalesCsv } from "@/app/actions/pos";
 import type { SalesPeriod, SalesReport, SalesTxn } from "@/app/actions/pos";
+import { NO_RUNNING_SALES, type RunningSales } from "@/lib/running-sales";
 import { SETTLEMENT_COLOR, SETTLEMENT_LABEL } from "@/lib/credits";
 import type { CreditStats } from "@/lib/credits";
 import { useRealtime } from "@/lib/realtime/use-realtime";
@@ -127,11 +128,14 @@ function groupByDate(
 function StatTile({
   label,
   value,
+  running,
   active,
   onClick,
 }: {
   label: string;
   value: string;
+  /** Settled plus bills still open, in small brackets beside the settled figure. */
+  running?: string | null;
   active?: boolean;
   onClick?: () => void;
 }) {
@@ -155,7 +159,15 @@ function StatTile({
         {label}
       </p>
       <p className="text-lg font-medium tabular-nums" style={{ color: active ? "#fff" : "var(--color-ink)" }}>
-        {value}
+        {value}{" "}
+        {running && (
+          <span
+            className="inline-block text-xs font-normal"
+            style={{ color: active ? "rgba(255,255,255,0.75)" : "var(--color-ink-mute)" }}
+          >
+            ({running} running total)
+          </span>
+        )}
       </p>
     </button>
   );
@@ -269,6 +281,7 @@ export function SalesView({
 }) {
   const cur = useCurrency();
   const [report, setReport] = useState<SalesReport>(initial);
+  const [running, setRunning] = useState<RunningSales>(initial.running ?? NO_RUNNING_SALES);
   const [period, setPeriod] = useState<SalesPeriod>(initial.period);
   const [customFrom, setCustomFrom] = useState<string>(initial.from ?? "");
   const [customTo, setCustomTo] = useState<string>(initial.to ?? "");
@@ -289,7 +302,10 @@ export function SalesView({
     startTransition(async () => {
       try {
         const next = await getSalesReport({ period: p, from: from ?? null, to: to ?? null });
-        if (activeRef.current) setReport(next);
+        if (activeRef.current) {
+          setReport(next);
+          setRunning(next.running);
+        }
       } catch {
         // keep last known report on transient failure
       }
@@ -378,6 +394,16 @@ export function SalesView({
   );
   useRealtime(["billing", "credits"], resync);
 
+  // An order or a check-in moves only the running figure, so fetch just that.
+  const refreshRunning = useCallback(() => {
+    getRunningSales().then(
+      (n) => { if (activeRef.current) setRunning(n); },
+      () => {} // keep the last known figure on a transient failure
+    );
+  }, []);
+  useRealtime(["orders", "tables", "rooms"], refreshRunning);
+  const withRunning = (settled: number) => (running.amount > 0 ? cur.money(settled + running.amount) : null);
+
   const grain = useMemo(() => grainFor(report.period, report.from, report.to), [report.period, report.from, report.to]);
   const groups = useMemo(
     () => groupByDate(report.transactions, report.businessToday, report.businessYesterday, grain),
@@ -453,6 +479,7 @@ export function SalesView({
             key={c.key}
             label={c.label}
             value={cur.money(c.overviewKey ? report.overview[c.overviewKey] : 0)}
+            running={c.key === "today" ? withRunning(report.overview.today) : null}
             active={period === c.key}
             onClick={() => selectPeriod(c.key)}
           />
@@ -509,8 +536,21 @@ export function SalesView({
         className="grid gap-3 mb-6"
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}
       >
-        <StatTile label={`Sales · ${PERIOD_LABEL[report.period]}`} value={cur.money(report.periodTotal)} />
-        <StatTile label="Number of Orders" value={String(report.orderCount)} />
+        <StatTile
+          label={`Sales · ${PERIOD_LABEL[report.period]}`}
+          value={cur.money(report.periodTotal)}
+          // Every named period includes now; a custom range may not.
+          running={report.period === "custom" ? null : withRunning(report.periodTotal)}
+        />
+        <StatTile
+          label="Number of Orders"
+          value={String(report.orderCount)}
+          running={
+            report.period === "custom" || running.count === 0
+              ? null
+              : String(report.orderCount + running.count)
+          }
+        />
         <StatTile label="Avg. Order Value" value={cur.money(report.avgOrderValue)} />
         {/* Sales above is already net of this — it's shown so a manager can see how much
             was given away, not so it can be added back on.

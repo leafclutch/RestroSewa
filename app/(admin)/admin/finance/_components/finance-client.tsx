@@ -207,6 +207,26 @@ function PurchaseLine({ p }: { p: FinancePurchase }) {
  * money in AND writes the receivable down — which is exactly the thing the old
  * report could not show.
  */
+/** The period's purchases, a screenful at a time: a year can hold over a thousand. */
+function PurchaseLines({ purchases }: { purchases: FinancePurchase[] }) {
+  const [limit, setLimit] = useState(40);
+  return (
+    <>
+      {purchases.slice(0, limit).map((p) => <PurchaseLine key={p.id} p={p} />)}
+      {purchases.length > limit && (
+        <button
+          type="button"
+          onClick={() => setLimit((n) => n + 100)}
+          className="w-full px-4 py-3 text-sm cursor-pointer"
+          style={{ borderTop: "1px solid var(--color-hairline)", color: "var(--color-primary)" }}
+        >
+          Show more ({purchases.length - limit} left)
+        </button>
+      )}
+    </>
+  );
+}
+
 function LedgerRow({ t, showRooms }: { t: FinanceTransaction; showRooms: boolean }) {
   const cur = useCurrency();
   // Shared with the CSV export, so the two cannot name the same row differently.
@@ -1357,7 +1377,7 @@ export function FinanceClient({
                   Bought from
                 </p>
               </div>
-              {purchases.map((p) => <PurchaseLine key={p.id} p={p} />)}
+              <PurchaseLines purchases={purchases} />
             </>
           )}
         </Section>

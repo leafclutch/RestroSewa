@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { STOCK_ACCESS } from "@/lib/permissions";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { dayBounds } from "@/lib/stock";
 import { historyPeriodBounds, type HistoryPeriod } from "@/lib/history-period";
 
@@ -132,6 +133,43 @@ const PURCHASE_SELECT =
 
 // ─── List / search ────────────────────────────────────────────────────────────
 
+/** Every purchase under the screen's filters, newest first. The bill list and the
+ *  station view both read through here, so they always cover the same bills. */
+async function readPurchases(
+  service: ReturnType<typeof createServiceClient>,
+  ru: Awaited<ReturnType<typeof getRestaurantUser>>,
+  columns: string,
+  params?: {
+    filter?: PurchaseFilter;
+    vendorId?: string | null;
+    period?: HistoryPeriod;
+    date?: string | null;
+  }
+) {
+  const filter = params?.filter ?? "all";
+  const period = params?.period ?? "today";
+  const bounds =
+    params?.date || period !== "all"
+      ? historyPeriodBounds(period, ru.dayRule, params?.date)
+      : null;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = await fetchAllRows<any>((a, b) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (service as any)
+      .from("purchases")
+      .select(columns, { count: "exact" })
+      .eq("restaurant_id", ru.restaurant_id);
+    if (filter !== "all") q = q.eq("payment_method", filter);
+    if (params?.vendorId) q = q.eq("vendor_id", params.vendorId);
+    if (bounds) {
+      q = q.gte("created_at", bounds.from.toISOString()).lt("created_at", bounds.to.toISOString());
+    }
+    return q.order("created_at").order("id").range(a, b);
+  });
+  return rows.reverse();
+}
+
 export async function getPurchases(params?: {
   search?: string | null;
   filter?: PurchaseFilter;
@@ -144,25 +182,8 @@ export async function getPurchases(params?: {
   if (!STOCK_ACCESS.canViewPurchases(ru)) return [];
 
   const service = createServiceClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let query = (service as any)
-    .from("purchases")
-    .select(PURCHASE_SELECT)
-    .eq("restaurant_id", ru.restaurant_id);
-
-  const filter = params?.filter ?? "all";
-  if (filter !== "all") query = query.eq("payment_method", filter);
-  if (params?.vendorId) query = query.eq("vendor_id", params.vendorId);
-
-  const period = params?.period ?? "today";
-  if (params?.date || period !== "all") {
-    const { from, to } = historyPeriodBounds(period, ru.dayRule, params?.date);
-    query = query.gte("created_at", from.toISOString()).lt("created_at", to.toISOString());
-  }
-
-  const { data } = await query.order("created_at", { ascending: false }).limit(500);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let rows = ((data ?? []) as any[]).map(toRow);
+  const bills = await readPurchases(service, ru, PURCHASE_SELECT, params);
+  let rows = bills.map(toRow);
 
   // Search spans the purchase code and the vendor's name — the two things an
   // admin has to hand. Done in memory because the vendor name lives on a join.
@@ -179,9 +200,9 @@ export async function getPurchases(params?: {
 }
 
 /**
- * Every purchase LINE across the recent bills, with its product's stations.
+ * Every purchase LINE in the period, with its product's stations.
  *
- * Same window as `getPurchases` (most recent 500 bills) so the two views of the
+ * Same bills as `getPurchases` (both read through `readPurchases`) so the two views of the
  * same screen cover the same ground — switching to a station must not silently
  * change the period as well as the unit.
  *
@@ -202,26 +223,14 @@ export async function getPurchaseLines(params?: {
 
   const service = createServiceClient();
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let query = (service as any)
-    .from("purchases")
-    .select(
+  const [bills, stationsRes] = await Promise.all([
+    readPurchases(
+      service,
+      ru,
       "id, purchase_code, payment_method, created_at, vendors ( name ), " +
-        "purchase_items ( id, product_id, quantity, unit_cost, line_total, products ( name, unit ) )"
-    )
-    .eq("restaurant_id", ru.restaurant_id);
-
-  const filter = params?.filter ?? "all";
-  if (filter !== "all") query = query.eq("payment_method", filter);
-
-  const period = params?.period ?? "today";
-  if (params?.date || period !== "all") {
-    const { from, to } = historyPeriodBounds(period, ru.dayRule, params?.date);
-    query = query.gte("created_at", from.toISOString()).lt("created_at", to.toISOString());
-  }
-
-  const [billsRes, stationsRes] = await Promise.all([
-    query.order("created_at", { ascending: false }).limit(500),
+        "purchase_items ( id, product_id, quantity, unit_cost, line_total, products ( name, unit ) )",
+      params
+    ),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
       .from("product_workstations")
@@ -240,8 +249,7 @@ export async function getPurchaseLines(params?: {
   const search = sanitizeSearch(params?.search ?? "").toLowerCase();
   const rows: PurchaseLineRow[] = [];
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const b of ((billsRes.data ?? []) as any[])) {
+  for (const b of bills) {
     const vendorName = b.vendors?.name ?? "—";
     // Search matches the BILL (code or vendor) or the PRODUCT, because in a line
     // view "chicken" is at least as likely a search as a purchase code.

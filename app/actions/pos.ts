@@ -9,6 +9,8 @@ import { WALK_IN_SLOT_COUNT, EXTRA_WALK_IN_MAX, MAX_WALK_IN_NO } from "@/lib/wal
 import { buildVisibilityFilter, getAssignedWorkstationIds, resolveViewerScope } from "@/lib/assignments";
 import { computeCreditStats, settlementOf } from "@/lib/credits";
 import type { BillSettlement, CreditStats } from "@/lib/credits";
+import { fetchAllRows } from "@/lib/fetch-all";
+import { runningSales, NO_RUNNING_SALES, type RunningItem, type RunningSales } from "@/lib/running-sales";
 import { resolveOrderItems } from "@/lib/order-items";
 import { resolveCustomItems, type CustomItemRequest } from "@/lib/custom-items";
 import {
@@ -32,7 +34,7 @@ import {
   loadOrderContext,
   captureStations,
 } from "@/lib/notify";
-import { orderTakenBy } from "@/lib/printing/ticket-payload";
+import { cleanOrderNote, orderTakenBy } from "@/lib/printing/ticket-payload";
 import { cancelledBeforePrint, tableLabelsBySession } from "@/lib/printing/issued-ticket";
 import {
   enqueueAutoPrintForOrder,
@@ -201,6 +203,8 @@ export type SessionDetail = {
   allItems: OrderItemRow[];
   /** Who took each order ("QR Order" for a guest), by order id. Printed on the KOT/BOT. */
   waiterByOrderId: Record<string, string | null>;
+  /** The note typed with each order ("less spicy"), printed at the foot of its KOT/BOT. */
+  notesByOrderId: Record<string, string | null>;
   total: number;
 };
 
@@ -898,7 +902,7 @@ export async function getSessionDetail(
           `id, type, status, opened_at, customer_pin, table_id, room_id, room_stay_id,
            walk_in_no, customer_name, customer_phone, customer_address, bill_number,
            restaurant_tables ( number ), rooms ( number ),
-           session_orders ( id, via_qr, restaurant_users ( display_name ),
+           session_orders ( id, via_qr, notes, restaurant_users ( display_name ),
              session_order_items ( id, item_name, item_price, workstation_id,
                workstation_name, quantity, cancelled_quantity, served_quantity,
                active_quantity, item_status, notes, created_at, order_id,
@@ -955,8 +959,10 @@ export async function getSessionDetail(
     .sort(byCreatedThenId);
 
   const waiterByOrderId: Record<string, string | null> = {};
-  for (const o of (session.session_orders ?? []) as ({ id: string } & Parameters<typeof orderTakenBy>[0])[]) {
+  const notesByOrderId: Record<string, string | null> = {};
+  for (const o of (session.session_orders ?? []) as ({ id: string; notes: string | null } & Parameters<typeof orderTakenBy>[0])[]) {
     waiterByOrderId[o.id] = orderTakenBy(o);
+    notesByOrderId[o.id] = o.notes;
   }
 
   // What the screen and the bill work from: everything still live, INCLUDING lines
@@ -1051,6 +1057,7 @@ export async function getSessionDetail(
     items,
     allItems,
     waiterByOrderId,
+    notesByOrderId,
     total,
   };
 }
@@ -1115,6 +1122,7 @@ export async function submitOrder(
       session_id: sessionId,
       restaurant_id: ru.restaurant_id,
       created_by: ru.id,
+      notes: cleanOrderNote(formData.get("note")),
     })
     .select("id")
     .single();
@@ -2168,6 +2176,8 @@ export type QueueOrder = {
   customer_name: string | null;
   customer_phone: string | null;
   created_at: string;
+  /** The note typed for the whole order. */
+  notes: string | null;
   items: QueueOrderItem[];
   status: "pending" | "served";
   total: number;
@@ -2200,7 +2210,7 @@ export async function getMyOrderQueue(): Promise<QueueOrder[]> {
         .select(
           `id, type, table_id, room_id, credit_customer_id,
            restaurant_tables ( number ), rooms ( number ), credit_customers ( name, phone ),
-           session_orders ( id, session_id, created_at,
+           session_orders ( id, session_id, created_at, notes,
              session_order_items ( id, order_id, item_name, quantity, active_quantity,
                served_quantity, cancelled_quantity, item_status, notes,
                workstation_id, workstation_name, item_price, is_custom, created_at, cancelled_at ) )`
@@ -2233,7 +2243,7 @@ export async function getMyOrderQueue(): Promise<QueueOrder[]> {
     .sort(byCreatedThenId);
 
   const orderMeta = new Map(
-    (orders as { id: string; session_id: string; created_at: string }[]).map((o) => [
+    (orders as { id: string; session_id: string; created_at: string; notes: string | null }[]).map((o) => [
       o.id,
       o,
     ])
@@ -2321,6 +2331,7 @@ export async function getMyOrderQueue(): Promise<QueueOrder[]> {
       customer_name: session.credit_customers?.name ?? null,
       customer_phone: session.credit_customers?.phone ?? null,
       created_at: meta.created_at,
+      notes: meta.notes,
       items: orderItems,
       status,
       total: orderItems.reduce((s, i) => s + i.item_price * i.quantity, 0),
@@ -2385,6 +2396,8 @@ export type SalesReport = {
   from: string | null;
   to: string | null;
   overview: { today: number; week: number; month: number; year: number; total: number };
+  /** Bills still open right now. The settled figures never include it. */
+  running: RunningSales;
   periodTotal: number;
   orderCount: number;
   avgOrderValue: number;
@@ -2418,7 +2431,7 @@ export type SalesReport = {
  * Delegates to the app-wide business-day definition, which fixed three ways this
  * used to disagree with the Finance report for the same restaurant on the same
  * day:
- *   - "This week" was a rolling 168 hours here and the last 7 days there.
+ *   - "This week" was a rolling 168 hours here and whole days there.
  *   - A custom `from`/`to` was parsed with `new Date("YYYY-MM-DD")`, i.e. as UTC,
  *     so a range started 5h45m late in Nepal.
  *   - The upper bound was `Infinity`; it is now the end of the current business
@@ -2433,6 +2446,108 @@ function resolveSalesRange(
   if (period === "all") return { fromMs: -Infinity, toMs: Infinity };
   const b = businessPeriodBounds(period, hour, from, to);
   return { fromMs: b.from.getTime(), toMs: b.to.getTime() };
+}
+
+/** Every payment in [fromMs, toMs), newest first. The screen and the CSV both read
+ *  through here, so neither can stop at the API's 1000-row limit. */
+async function readPaymentsInRange(
+  service: ReturnType<typeof createServiceClient>,
+  restaurantId: string,
+  columns: string,
+  fromMs: number,
+  toMs: number
+) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = await fetchAllRows<any>((a, b) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (service as any)
+      .from("payments")
+      .select(columns, { count: "exact" })
+      .eq("restaurant_id", restaurantId);
+    if (Number.isFinite(fromMs)) q = q.gte("created_at", new Date(fromMs).toISOString());
+    // Exclusive: the next business day's first instant belongs to that day only.
+    if (Number.isFinite(toMs)) q = q.lt("created_at", new Date(toMs).toISOString());
+    return q.order("created_at").order("id").range(a, b);
+  });
+  return rows.reverse();
+}
+
+/**
+ * The value and number of bills still open: tables, walk-ins and guests in house. Same
+ * permission and same assignment scope as the settled figures it sits beside.
+ *
+ * Its own action so an order placed on the floor can refresh just this without
+ * re-reading every bill the restaurant ever settled.
+ */
+export async function getRunningSales(): Promise<RunningSales> {
+  const ru = await getRestaurantUser();
+  if (!NAV_ACCESS.canSeeSales(ru)) return NO_RUNNING_SALES;
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const svc = createServiceClient() as any;
+  const [visibility, sessionsRes, staysRes, restRes] = await Promise.all([
+    buildVisibilityFilter(ru.restaurant_id, ru),
+    svc
+      .from("sessions")
+      .select(
+        "table_id, room_id, room_stay_id, session_orders ( session_order_items ( item_price, active_quantity, cancelled_at ) )"
+      )
+      .eq("restaurant_id", ru.restaurant_id)
+      .eq("status", "active"),
+    svc
+      .from("room_stays")
+      .select(
+        "id, room_id, room_rate, check_in_at, price_shift_hours, new_day_hour, double_hour, room_charges ( id, type, description, amount )"
+      )
+      .eq("restaurant_id", ru.restaurant_id)
+      .eq("status", "active"),
+    svc.from("restaurants").select("settings").eq("id", ru.restaurant_id).maybeSingle(),
+  ]);
+  const failed = sessionsRes.error ?? staysRes.error ?? restRes.error;
+  if (failed) throw new Error(`Could not load running sales: ${failed.message}`);
+
+  const includeWalkins = WALKIN_ACCESS.canViewWalkins(ru);
+  const settings = restRes.data?.settings;
+  const openBills: RunningItem[][] = [];
+  const foodByStay = new Map<string, RunningItem[]>();
+
+  for (const s of (sessionsRes.data ?? []) as any[]) {
+    const items = (s.session_orders ?? [])
+      .flatMap((o: any) => o.session_order_items ?? [])
+      .filter((i: any) => !i.cancelled_at);
+    // Room food goes on the guest's bill, which is scoped by its room below.
+    if (s.room_stay_id) {
+      foodByStay.set(s.room_stay_id, [...(foodByStay.get(s.room_stay_id) ?? []), ...items]);
+      continue;
+    }
+    const visible =
+      visibility.seesAll ||
+      (!s.table_id && !s.room_id
+        ? includeWalkins
+        : visibility.canSeeTable(s.table_id) && visibility.canSeeRoom(s.room_id));
+    if (visible) openBills.push(items);
+  }
+
+  const stays = ((staysRes.data ?? []) as any[])
+    .filter((st) => visibility.seesAll || visibility.canSeeRoom(st.room_id))
+    .map((st) => ({
+      stay: { check_in_at: st.check_in_at, check_out_at: null, room_rate: Number(st.room_rate) },
+      extras: st.room_charges ?? [],
+      food: foodByStay.get(st.id) ?? [],
+      config: {
+        taxPercent: settingsNumber(settings, "tax_percent", "tax_rate", "gst_percent") ?? 0,
+        servicePercent: settingsNumber(settings, "service_charge_percent", "service_charge") ?? 0,
+        roomDay: resolveRoomDayRule({
+          settings,
+          stayNewDayHour: st.new_day_hour,
+          stayDoubleHour: st.double_hour,
+          shiftHours: st.price_shift_hours,
+        }),
+      },
+    }));
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  return runningSales(openBills, stays);
 }
 
 // Self-authing sales report. Derives the restaurant from the session (never
@@ -2460,6 +2575,7 @@ export async function getSalesReport(params?: {
       from: params?.from ?? null,
       to: params?.to ?? null,
       overview: { today: 0, week: 0, month: 0, year: 0, total: 0 },
+      running: NO_RUNNING_SALES,
       periodTotal: 0,
       orderCount: 0,
       avgOrderValue: 0,
@@ -2489,47 +2605,52 @@ export async function getSalesReport(params?: {
   // Credit figures are only fetched for staff allowed to see customer debt.
   const canSeeCredits = NAV_ACCESS.canManageCredits(ru);
 
-  // Outstanding is counted over ACCOUNTS (who owes), credit-extended over BILLS.
-  const [paymentsRes, accountsRes, creditsRes, repaymentsRes, salesVisibility] = await Promise.all([
+  const { fromMs, toMs } = resolveSalesRange(period, ru.dayRule, params?.from, params?.to);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const readAll = (table: string, columns: string) => fetchAllRows<any>((a, b) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
-      .from("payments")
-      // table_id / room_id (+ room_stays.room_id for a room folio) come along so the
-      // report can be scoped to the viewer's assigned tables/rooms — see the filter below.
-      // sessions.room_stay_id rides along too, so a room bill settled by a deposit can
-      // look up how that deposit was tendered — see advanceStayCash below.
-      .select(
-        "id, session_id, amount, total_amount, discount_amount, cash_amount, online_amount, card_amount, advance_amount, payment_method, created_at, sessions ( type, table_id, room_id, customer_name, room_stay_id, restaurant_tables ( number ), rooms ( number ), credit_customers ( name ) ), room_stays ( room_id ), credits ( id, credit_number, customer_name, down_payment )"
-      )
+      .from(table)
+      .select(columns, { count: "exact" })
       .eq("restaurant_id", ru.restaurant_id)
-      .order("created_at", { ascending: false }),
-    canSeeCredits
-      ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (service as any)
-          .from("credit_customers")
-          .select("balance")
-          .eq("restaurant_id", ru.restaurant_id)
-      : Promise.resolve({ data: [] }),
-    canSeeCredits
-      ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (service as any)
-          .from("credits")
-          .select("bill_amount, down_payment, created_at")
-          .eq("restaurant_id", ru.restaurant_id)
-      : Promise.resolve({ data: [] }),
-    canSeeCredits
-      ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (service as any)
-          .from("credit_payments")
-          .select("amount, created_at")
-          .eq("restaurant_id", ru.restaurant_id)
-      : Promise.resolve({ data: [] }),
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
+
+  // Outstanding is counted over ACCOUNTS (who owes), credit-extended over BILLS.
+  const [periodRows, everyBill, accounts, creditBills, repayments, salesVisibility, running] = await Promise.all([
+    // The selected period's bills, in full detail.
+    // table_id / room_id (+ room_stays.room_id for a room folio) come along so the
+    // report can be scoped to the viewer's assigned tables/rooms — see the filter below.
+    // sessions.room_stay_id rides along too, so a room bill settled by a deposit can
+    // look up how that deposit was tendered — see advanceStayCash below.
+    readPaymentsInRange(
+      service,
+      ru.restaurant_id,
+      "id, session_id, amount, total_amount, discount_amount, cash_amount, online_amount, card_amount, advance_amount, payment_method, created_at, sessions ( type, table_id, room_id, customer_name, room_stay_id, restaurant_tables ( number ), rooms ( number ), credit_customers ( name ) ), room_stays ( room_id ), credits ( id, credit_number, customer_name, down_payment )",
+      fromMs,
+      toMs
+    ),
+    // Every bill ever, for the overview cards — only the columns they add up.
+    // Not needed when the period already holds them all, or for today-only staff.
+    period === "all" || todayOnly
+      ? Promise.resolve(null)
+      : readAll(
+          "payments",
+          "amount, total_amount, created_at, sessions ( table_id, room_id ), room_stays ( room_id )"
+        ),
+    canSeeCredits ? readAll("credit_customers", "balance") : Promise.resolve([]),
+    canSeeCredits ? readAll("credits", "bill_amount, down_payment, created_at") : Promise.resolve([]),
+    canSeeCredits ? readAll("credit_payments", "amount, created_at") : Promise.resolve([]),
     // Assignment scope for this viewer (admin ⇒ sees all; else assigned groups/rooms).
     buildVisibilityFilter(ru.restaurant_id, ru),
+    getRunningSales(),
   ]);
 
   // ── Assignment scoping ────────────────────────────────────────────────────────
-  // Every figure below is derived from `rows`, so filtering the payments here scopes
+  // Every figure below is derived from these rows, so filtering the payments here scopes
   // the WHOLE report — overview cards, period totals, cash/online/card/credit
   // breakdown, discounts, bill count, revenue and the transaction list — to the
   // viewer's assigned tables/rooms. Walk-ins (no table + no room) are shared among
@@ -2539,10 +2660,9 @@ export async function getSalesReport(params?: {
   const oneEmbed = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
   const includeWalkinSales = WALKIN_ACCESS.canViewWalkins(ru);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const allPaymentRows = (paymentsRes.data ?? []) as any[];
-  const rows = salesVisibility.seesAll
-    ? allPaymentRows
-    : allPaymentRows.filter((p) => {
+  const scoped = (list: any[]) => salesVisibility.seesAll
+    ? list
+    : list.filter((p) => {
         const s = oneEmbed(p.sessions);
         const rs = oneEmbed(p.room_stays);
         const tableId = (s?.table_id as string | null) ?? null;
@@ -2551,25 +2671,23 @@ export async function getSalesReport(params?: {
         if (tableId === null && roomId === null) return includeWalkinSales;
         return salesVisibility.canSeeTable(tableId) && salesVisibility.canSeeRoom(roomId);
       });
+  const inRange = scoped(periodRows);
+  const overviewRows = everyBill ? scoped(everyBill) : inRange;
 
   // The overview cards come from the SAME resolver as the selected period, so a
   // card's total always equals the detail you get by clicking it. They used to be
   // re-derived inline here, which is exactly how "this week" drifted into meaning
   // two different things on one screen.
   const startOfToday = businessPeriodBounds("today", ru.dayRule).from.getTime();
-  const weekAgo = businessPeriodBounds("week", ru.dayRule).from.getTime();
+  const startOfWeek = businessPeriodBounds("week", ru.dayRule).from.getTime();
   const startOfMonth = businessPeriodBounds("month", ru.dayRule).from.getTime();
   const startOfYear = businessPeriodBounds("year", ru.dayRule).from.getTime();
-
-  const { fromMs, toMs } = resolveSalesRange(period, ru.dayRule, params?.from, params?.to);
 
   // Which stays this call actually needs a deposit split for: only bills landing in
   // the selected period that were settled (in full or in part) by an advance taken
   // earlier — a plain cash/online/card bill never touches room_advances at all.
   const neededStayIds = new Set<string>();
-  for (const p of rows) {
-    const ts = new Date(p.created_at).getTime();
-    if (ts < fromMs || ts >= toMs) continue;
+  for (const p of inRange) {
     if (Number(p.advance_amount ?? 0) <= 0.005) continue;
     const stayId = oneEmbed(p.sessions)?.room_stay_id as string | null;
     if (stayId) neededStayIds.add(stayId);
@@ -2580,13 +2698,21 @@ export async function getSalesReport(params?: {
   // Mirrors `finance_report`'s `advsold` CTE; keep the two identical, or Sales and
   // Finance disagree about how the same deposit was tendered.
   const stayCash = new Map<string, number>();
-  if (neededStayIds.size > 0) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: advRows } = await (service as any)
-      .from("room_advances")
-      .select("stay_id, cash_amount")
-      .in("stay_id", Array.from(neededStayIds));
-    for (const a of (advRows ?? []) as { stay_id: string; cash_amount: number }[]) {
+  const stayIds = Array.from(neededStayIds);
+  // In batches: the ids travel in the URL, which a year of stays would overflow.
+  for (let i = 0; i < stayIds.length; i += 100) {
+    const batch = stayIds.slice(i, i + 100);
+    const advRows = await fetchAllRows<{ stay_id: string; cash_amount: number }>((a, b) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (service as any)
+        .from("room_advances")
+        .select("stay_id, cash_amount", { count: "exact" })
+        .in("stay_id", batch)
+        .order("created_at")
+        .order("id")
+        .range(a, b)
+    );
+    for (const a of advRows) {
       stayCash.set(a.stay_id, (stayCash.get(a.stay_id) ?? 0) + Number(a.cash_amount ?? 0));
     }
   }
@@ -2596,66 +2722,61 @@ export async function getSalesReport(params?: {
   let periodTotal = 0;
   let orderCount = 0;
   let discountsTotal = 0;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const inRange: any[] = [];
 
-  for (const p of rows) {
-    // A credit bill still records its FULL value here — accrual: the sale
-    // happened when it was billed, whether or not the money has arrived.
+  // Overview totals — always over all bills, independent of the filter.
+  for (const p of overviewRows) {
     const value = Number(p.total_amount ?? p.amount ?? 0);
     const ts = new Date(p.created_at).getTime();
 
-    // Overview totals — always over all rows, independent of the filter.
     overview.total += value;
     if (ts >= startOfToday) overview.today += value;
-    if (ts >= weekAgo) overview.week += value;
+    if (ts >= startOfWeek) overview.week += value;
     if (ts >= startOfMonth) overview.month += value;
     if (ts >= startOfYear) overview.year += value;
+  }
 
-    // Selected-period aggregation.
-    // `toMs` is EXCLUSIVE (it is the next business day's first instant), so a
-    // bill landing exactly on the boundary belongs to the next day only — `<=`
-    // would count it in both.
-    if (ts >= fromMs && ts < toMs) {
-      const cash = Number(p.cash_amount ?? 0);
-      const online = Number(p.online_amount ?? 0);
-      const card = Number(p.card_amount ?? 0);
-      periodTotal += value;
-      orderCount += 1;
-      // Not added to periodTotal: `value` is already net of it.
-      discountsTotal += Number(p.discount_amount ?? 0);
+  // Selected-period aggregation.
+  for (const p of inRange) {
+    // A credit bill still records its FULL value here — accrual: the sale
+    // happened when it was billed, whether or not the money has arrived.
+    const value = Number(p.total_amount ?? p.amount ?? 0);
+    const cash = Number(p.cash_amount ?? 0);
+    const online = Number(p.online_amount ?? 0);
+    const card = Number(p.card_amount ?? 0);
+    periodTotal += value;
+    orderCount += 1;
+    // Not added to periodTotal: `value` is already net of it.
+    discountsTotal += Number(p.discount_amount ?? 0);
 
-      // Every row carries its tendered split; the breakdown is what was actually
-      // taken, by tender.
-      breakdown.cash += cash;
-      breakdown.online += online;
-      breakdown.card += card;
+    // Every row carries its tendered split; the breakdown is what was actually
+    // taken, by tender.
+    breakdown.cash += cash;
+    breakdown.online += online;
+    breakdown.card += card;
 
-      // A room bill settled (in full or in part) by a deposit taken earlier never
-      // shows that money here as cash/online/card — checkout only tenders what's
-      // left AFTER the deposit. Without this, a fully-prepaid room's whole value
-      // still lands in periodTotal but vanishes from every breakdown tile.
-      const advanceApplied = Number(p.advance_amount ?? 0);
-      if (advanceApplied > 0.005) {
-        const stayId = oneEmbed(p.sessions)?.room_stay_id as string | null;
-        const heldCash = stayId ? stayCash.get(stayId) ?? 0 : 0;
-        const advCash = Math.min(Math.max(heldCash, 0), advanceApplied);
-        breakdown.cash += advCash;
-        breakdown.online += advanceApplied - advCash;
-      }
+    // A room bill settled (in full or in part) by a deposit taken earlier never
+    // shows that money here as cash/online/card — checkout only tenders what's
+    // left AFTER the deposit. Without this, a fully-prepaid room's whole value
+    // still lands in periodTotal but vanishes from every breakdown tile.
+    const advanceApplied = Number(p.advance_amount ?? 0);
+    if (advanceApplied > 0.005) {
+      const stayId = oneEmbed(p.sessions)?.room_stay_id as string | null;
+      const heldCash = stayId ? stayCash.get(stayId) ?? 0 : 0;
+      const advCash = Math.min(Math.max(heldCash, 0), advanceApplied);
+      breakdown.cash += advCash;
+      breakdown.online += advanceApplied - advCash;
+    }
 
-      if (p.payment_method === "credit") {
-        // The gap between the bill and what was tendered OR already settled by a
-        // deposit is the only part actually left on credit.
-        breakdown.credit += Math.max(0, value - (cash + online + card + advanceApplied));
-      } else if (p.payment_method === "card" && card === 0) {
-        // Legacy card rows, written before card_amount existed, carry the whole
-        // value under amount only.
-        breakdown.card += value;
-      } else if (p.payment_method === "upi" || p.payment_method === "other") {
-        breakdown.other += value;
-      }
-      inRange.push(p);
+    if (p.payment_method === "credit") {
+      // The gap between the bill and what was tendered OR already settled by a
+      // deposit is the only part actually left on credit.
+      breakdown.credit += Math.max(0, value - (cash + online + card + advanceApplied));
+    } else if (p.payment_method === "card" && card === 0) {
+      // Legacy card rows, written before card_amount existed, carry the whole
+      // value under amount only.
+      breakdown.card += value;
+    } else if (p.payment_method === "upi" || p.payment_method === "other") {
+      breakdown.other += value;
     }
   }
 
@@ -2712,21 +2833,13 @@ export async function getSalesReport(params?: {
     to: params?.to ?? null,
     // The week/month/year/all-time cards would each reveal other days' takings.
     overview: todayOnly ? { today: overview.today, week: 0, month: 0, year: 0, total: 0 } : overview,
+    running,
     periodTotal,
     orderCount,
     avgOrderValue,
     breakdown,
     discountsTotal,
-    credit: computeCreditStats(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (accountsRes.data ?? []) as any[],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (creditsRes.data ?? []) as any[],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (repaymentsRes.data ?? []) as any[],
-      fromMs,
-      toMs
-    ),
+    credit: computeCreditStats(accounts, creditBills, repayments, fromMs, toMs),
     transactions,
     businessToday: businessToday(ru.dayRule),
     businessYesterday: businessDate(
@@ -2779,15 +2892,15 @@ export async function exportSalesCsv(params?: {
   const period = params?.period ?? "today";
   const service = createServiceClient();
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [{ data }, csvVisibility] = await Promise.all([
-    (service as any)
-      .from("payments")
-      .select(
-        "id, amount, total_amount, discount_amount, cash_amount, online_amount, card_amount, payment_method, created_at, created_by, sessions ( type, table_id, room_id, customer_name, restaurant_tables ( number ), rooms ( number ), credit_customers ( name ) ), room_stays ( room_id ), credits ( credit_number, customer_name )"
-      )
-      .eq("restaurant_id", ru.restaurant_id)
-      .order("created_at", { ascending: false }),
+  const { fromMs, toMs } = resolveSalesRange(period, ru.dayRule, params?.from, params?.to);
+  const [allRows, csvVisibility] = await Promise.all([
+    readPaymentsInRange(
+      service,
+      ru.restaurant_id,
+      "id, amount, total_amount, discount_amount, cash_amount, online_amount, card_amount, payment_method, created_at, created_by, sessions ( type, table_id, room_id, customer_name, restaurant_tables ( number ), rooms ( number ), credit_customers ( name ) ), room_stays ( room_id ), credits ( credit_number, customer_name )",
+      fromMs,
+      toMs
+    ),
     buildVisibilityFilter(ru.restaurant_id, ru),
   ]);
 
@@ -2796,9 +2909,7 @@ export async function exportSalesCsv(params?: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const oneEmbed = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
   const includeWalkinSales = WALKIN_ACCESS.canViewWalkins(ru);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const allRows = (data ?? []) as any[];
-  const rows = csvVisibility.seesAll
+  const inRange = csvVisibility.seesAll
     ? allRows
     : allRows.filter((p) => {
         const s = oneEmbed(p.sessions);
@@ -2808,11 +2919,6 @@ export async function exportSalesCsv(params?: {
         if (tableId === null && roomId === null) return includeWalkinSales;
         return csvVisibility.canSeeTable(tableId) && csvVisibility.canSeeRoom(roomId);
       });
-  const { fromMs, toMs } = resolveSalesRange(period, ru.dayRule, params?.from, params?.to);
-  const inRange = rows.filter((p) => {
-    const ts = new Date(p.created_at).getTime();
-    return ts >= fromMs && ts < toMs; // upper bound exclusive — see getSalesReport
-  });
 
   // Resolve cashier (created_by) → display name in one lookup.
   const cashierIds = [...new Set(inRange.map((p) => p.created_by).filter(Boolean))] as string[];

@@ -6,7 +6,7 @@ import { discoverWindowsPrinters } from "./drivers/windows-spooler.mjs";
 import { probeNetworkPrinter } from "./drivers/network-escpos.mjs";
 import { dispatchPrintPayload } from "./drivers/dispatcher.mjs";
 
-export const AGENT_VERSION = "1.1.0";
+export const AGENT_VERSION = "1.2.0";
 
 const SAFETY_POLL_MS = 25_000;
 const HEARTBEAT_MS = 30_000;

@@ -52,6 +52,8 @@ export type PrintTicketPayload = {
   staff_name?: string | null;
   /** Who took the order(s), printed at the foot of a KOT/BOT; "QR Order" for a guest order. */
   waiter_name?: string | null;
+  /** The notes typed when ordering ("less spicy"), one per order, printed above the waiter. */
+  order_notes?: string[];
   session_id?: string | null;
   bill_number?: number | null;
   bill_number_pad?: number;
@@ -153,6 +155,21 @@ export function orderTakenBy(order: {
 /** One line for a ticket that may cover several orders: each name once, in order. */
 export function joinWaiters(names: (string | null | undefined)[]): string | null {
   return [...new Set(names.filter(Boolean))].join(", ") || null;
+}
+
+export const ORDER_NOTE_MAX = 200;
+
+/** A typed order note as one trimmed line. Guests can post anything, so never trust the type. */
+export function cleanOrderNote(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  // By character, not code unit: half an emoji, or a NUL, would make the database refuse the order.
+  const line = raw.replace(/[\s\p{Cc}\p{Cs}]+/gu, " ").trim();
+  return [...line].slice(0, ORDER_NOTE_MAX).join("").trim() || null;
+}
+
+/** The notes for a ticket that may cover several orders: each once, in order. */
+export function joinOrderNotes(notes: (string | null | undefined)[]): string[] {
+  return [...new Set(notes.filter((n): n is string => !!n))];
 }
 
 /** Format a session's human-readable location label identically to `print-tickets.tsx`. */

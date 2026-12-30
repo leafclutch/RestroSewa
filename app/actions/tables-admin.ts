@@ -4,6 +4,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { buildVisibilityFilter } from "@/lib/assignments";
+import { toLiveTables, type RawTable, type TableLive } from "@/lib/live-tables";
 
 export type ActionResult = { error: string } | null;
 
@@ -48,6 +50,50 @@ export async function getTablesWithGroups(
   }));
 
   return { ungrouped, groups: grouped };
+}
+
+/** Every table's state right now, for the Live status tab. View only. */
+export async function getLiveTables(): Promise<TableLive[]> {
+  const ru = await getRestaurantUser();
+  if (!hasPermission(ru, PERMISSIONS.MANAGE_TABLES)) return [];
+  const rid = ru.restaurant_id;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const service = createServiceClient() as any;
+
+  const [visibility, tables, sessions, requests] = await Promise.all([
+    // Running bills follow assignment, as on every other live screen; only the owner sees all.
+    buildVisibilityFilter(rid, ru),
+    service
+      .from("restaurant_tables")
+      .select("id, number, group_id, is_active, cleaning_since")
+      .eq("restaurant_id", rid),
+    service
+      .from("sessions")
+      .select(
+        `id, table_id, status, opened_at,
+         session_orders ( via_qr, restaurant_users ( display_name ),
+           session_order_items ( item_price, active_quantity, served_quantity ) )`
+      )
+      .eq("restaurant_id", rid)
+      .in("status", ["active", "pending_activation"])
+      .not("table_id", "is", null),
+    service
+      .from("notifications")
+      .select("type, session_id, table_id")
+      .eq("restaurant_id", rid)
+      .in("type", ["request_bill", "call_waiter"])
+      .in("status", ["new", "acknowledged"])
+      .not("table_id", "is", null),
+  ]);
+  // A failed read must not look like an empty, all-free floor.
+  const failed = tables.error ?? sessions.error ?? requests.error;
+  if (failed) throw new Error(`Could not load the live tables: ${failed.message}`);
+
+  return toLiveTables(
+    (tables.data as RawTable[]).filter((t) => visibility.canSeeTable(t.id)),
+    sessions.data,
+    requests.data
+  );
 }
 
 export async function createTableGroup(

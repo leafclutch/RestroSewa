@@ -14,7 +14,7 @@ import {
 } from "@/app/actions/printers";
 import { frozenLocation } from "@/lib/printing/issued-ticket";
 import { useRealtime } from "@/lib/realtime/use-realtime";
-import { isRetryableJobStatus, joinWaiters, type PrintJobStatus } from "@/lib/printing/ticket-payload";
+import { isRetryableJobStatus, joinOrderNotes, joinWaiters, type PrintJobStatus } from "@/lib/printing/ticket-payload";
 import { AlertTriangle, Printer, Receipt, RotateCcw, Ban, Send } from "lucide-react";
 import {
   PrintModal,
@@ -44,7 +44,7 @@ export type PrintStation = {
 /** The parts of a session a ticket prints. Admin → Reports → OTs prints without a whole one. */
 export type TicketSession = Pick<
   SessionDetail,
-  "type" | "table_number" | "room_number" | "customer_name" | "customer_phone" | "waiterByOrderId"
+  "type" | "table_number" | "room_number" | "customer_name" | "customer_phone" | "waiterByOrderId" | "notesByOrderId"
 >;
 export type TicketItem = Pick<
   OrderItemRow,
@@ -207,6 +207,7 @@ export function StationTicket({
 }) {
   // Read before merging: one merged row can hold two waiters' rounds.
   const waiter = joinWaiters(items.map((it) => session.waiterByOrderId[it.order_id]));
+  const orderNotes = joinOrderNotes(items.map((it) => session.notesByOrderId[it.order_id]));
   // The same dish from several order rounds prints as ONE row ("3 × Momo"). A line
   // with a different note stays its own row — the kitchen has to see "no onion".
   items = mergeLines(items, (it) => `${billLineKey(it)}\u0000${it.notes ?? ""}`);
@@ -258,6 +259,14 @@ export function StationTicket({
       <div style={{ textAlign: "center", fontSize: 11 }}>
         Total items: {items.reduce((s, i) => s + i.quantity, 0)}
       </div>
+      {orderNotes.length > 0 && (
+        <>
+          <Divider />
+          {orderNotes.map((n) => (
+            <div key={n} style={{ fontWeight: 700, overflowWrap: "anywhere" }}>NOTE: {n}</div>
+          ))}
+        </>
+      )}
       {waiter && (
         <>
           <Divider />

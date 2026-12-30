@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { NAV_ACCESS, STOCK_ACCESS, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
 import { computeCreditStats } from "@/lib/credits";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { resolveSplit } from "@/lib/payment-split";
 import { getCurrencyFor } from "@/lib/currency-server";
 import { businessPeriodBounds } from "@/lib/business-day";
@@ -143,27 +144,28 @@ export async function getCredits(params?: {
   if (!NAV_ACCESS.canManageCredits(ru)) return [];
 
   const service = createServiceClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let query = (service as any)
-    .from("credit_customers")
-    .select(ACCOUNT_SELECT)
-    .eq("restaurant_id", ru.restaurant_id);
-
   const status = params?.status ?? "all";
-  if (status === "owing") query = query.gt("balance", 0);
-  else if (status === "settled") query = query.eq("balance", 0);
-
   const search = sanitizeSearch(params?.search ?? "");
-  if (search) {
-    // Phone first — it's the identifier a cashier actually has.
-    query = query.or(
-      `phone.ilike.%${search}%,name.ilike.%${search}%,customer_code.ilike.%${search}%`
-    );
-  }
 
-  const { data } = await query.limit(200);
+  // Every account: a cut-off list could leave out someone who owes money.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = ((data ?? []) as any[]).map(toAccount);
+  const accounts = await fetchAllRows<any>((a, b) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q = (service as any)
+      .from("credit_customers")
+      .select(ACCOUNT_SELECT, { count: "exact" })
+      .eq("restaurant_id", ru.restaurant_id);
+    if (status === "owing") q = q.gt("balance", 0);
+    else if (status === "settled") q = q.eq("balance", 0);
+    if (search) {
+      // Phone first — it's the identifier a cashier actually has.
+      q = q.or(
+        `phone.ilike.%${search}%,name.ilike.%${search}%,customer_code.ilike.%${search}%`
+      );
+    }
+    return q.order("created_at").order("id").range(a, b);
+  });
+  const rows = accounts.map(toAccount);
 
   // Customers who owe money first — they're the ones needing chasing.
   return rows.sort((a, b) => {
@@ -218,38 +220,28 @@ export async function getCreditSummary(): Promise<CreditStats> {
   if (!NAV_ACCESS.canManageCredits(ru)) return EMPTY_STATS;
 
   const service = createServiceClient();
-  const [accountsRes, billsRes, paymentsRes] = await Promise.all([
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const readAll = (table: string, columns: string) => fetchAllRows<any>((a, b) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (service as any)
-      .from("credit_customers")
-      .select("balance")
-      .eq("restaurant_id", ru.restaurant_id),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (service as any)
-      .from("credits")
-      .select("bill_amount, down_payment, created_at")
-      .eq("restaurant_id", ru.restaurant_id),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (service as any)
-      .from("credit_payments")
-      .select("amount, created_at")
-      .eq("restaurant_id", ru.restaurant_id),
+      .from(table)
+      .select(columns, { count: "exact" })
+      .eq("restaurant_id", ru.restaurant_id)
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
+  const [accounts, bills, payments] = await Promise.all([
+    readAll("credit_customers", "balance"),
+    readAll("credits", "bill_amount, down_payment, created_at"),
+    readAll("credit_payments", "amount, created_at"),
   ]);
 
   // "Today" here means the current BUSINESS day, so credit taken at 1am on a
   // 3am-closing restaurant counts against the night it was actually taken.
   const startOfToday = businessPeriodBounds("today", ru.dayRule).from.getTime();
 
-  return computeCreditStats(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (accountsRes.data ?? []) as any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (billsRes.data ?? []) as any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (paymentsRes.data ?? []) as any[],
-    startOfToday,
-    Infinity
-  );
+  return computeCreditStats(accounts, bills, payments, startOfToday, Infinity);
 }
 
 // ─── Account detail: bills + payments ─────────────────────────────────────────

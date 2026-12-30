@@ -10,6 +10,7 @@ import { generatePairingCode } from "@/lib/printing/tokens";
 import { cancelledBeforePrint, frozenLocation, tableLabelsBySession } from "@/lib/printing/issued-ticket";
 import {
   formatSessionLocationLabel,
+  joinOrderNotes,
   joinWaiters,
   orderTakenBy,
   isAgentOnline,
@@ -815,7 +816,7 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
         (service as any)
           .from("session_order_items")
           .select(
-            "id, item_name, quantity, notes, is_custom, session_orders ( via_qr, restaurant_users ( display_name ) ), session_order_item_cancellations ( qty, cancelled_at )"
+            "id, item_name, quantity, notes, is_custom, session_orders ( via_qr, notes, restaurant_users ( display_name ) ), session_order_item_cancellations ( qty, cancelled_at )"
           )
           .eq("ticket_id", ticket.id)
           .order("created_at"),
@@ -908,6 +909,12 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
       : // eslint-disable-next-line @typescript-eslint/no-explicit-any
         joinWaiters(((itemsRes.data as any[]) ?? []).map((row) => orderTakenBy(row.session_orders ?? {})));
 
+  const orderNotes =
+    ticket.kind === "void"
+      ? []
+      : // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        joinOrderNotes(((itemsRes.data as any[]) ?? []).map((row) => row.session_orders?.notes));
+
   const reqId = randomUUID();
   const expiresAt = new Date(Date.now() + cfg.printJobTtlMinutes * 60 * 1000).toISOString();
   const inserts = [...targetMap.values()].map(({ printer: p }) => {
@@ -925,6 +932,7 @@ export async function enqueueTicketReprint(ticketId: string): Promise<{ error?: 
       customer_phone: sess?.customer_phone ?? null,
       staff_name: ru.display_name,
       waiter_name: waiterName,
+      order_notes: orderNotes,
       bill_number: sess?.bill_number ?? null,
       bill_number_pad: cfg.bill_number_pad,
       bill_number_label: cfg.bill_number_label,
