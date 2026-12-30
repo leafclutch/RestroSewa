@@ -2142,7 +2142,7 @@ export function FolioClient({
               : undefined
           }
           // Closed with money still owed: the receipt must say so and say how much, or it
-          // reads as fully paid. `balance` is the debt NOW, after any later repayments.
+          // reads as fully paid. The figures are as they stood at checkout.
           credit={
             paid?.credit
               ? {
@@ -2150,7 +2150,8 @@ export function FolioClient({
                   customer_name: paid.credit.customer_name,
                   customer_phone: paid.credit.customer_phone,
                   tendered: paid.cash + paid.online + paid.card,
-                  balance: paid.credit.balance,
+                  balance: paid.credit.left_on_bill,
+                  previousDue: paid.credit.previous_due,
                 }
               : null
           }

@@ -4,13 +4,13 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { revalidatePath } from "next/cache";
 import { NAV_ACCESS, STOCK_ACCESS, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { getRestaurantUser } from "@/lib/auth/get-restaurant-user";
-import { computeCreditStats } from "@/lib/credits";
+import { allocateRepayments, computeCreditStats } from "@/lib/credits";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { resolveSplit } from "@/lib/payment-split";
 import { getCurrencyFor } from "@/lib/currency-server";
 import { businessPeriodBounds } from "@/lib/business-day";
 import { getRestaurantConfig } from "@/lib/restaurant-info";
-import type { CreditStats, CreditStatus } from "@/lib/credits";
+import type { CreditStats, CreditStatus, RepaymentAllocation } from "@/lib/credits";
 import { verifySecurityPin, logSecurityEvent } from "@/lib/security/authorize";
 import { requireRestaurantStaff } from "@/lib/auth/guards";
 
@@ -63,6 +63,8 @@ export type CreditPaymentEntry = {
   staff_name: string | null;
   discount_by_name: string | null;
   created_at: string;
+  /** Which bills this went to. Null when it can't be worked out exactly. */
+  allocation: RepaymentAllocation | null;
 };
 
 export type CreditCustomerDetail = CreditCustomer & {
@@ -270,7 +272,7 @@ export async function getCreditDetail(
     (service as any)
       .from("credits")
       .select(
-        "id, credit_number, bill_amount, down_payment, paid_amount, balance, status, notes, created_at, payment_id, kind, sessions ( type, restaurant_tables ( number ), rooms ( number ) )"
+        "id, credit_number, seq_no, bill_amount, down_payment, paid_amount, balance, status, notes, created_at, payment_id, kind, sessions ( type, restaurant_tables ( number ), rooms ( number ) )"
       )
       .eq("customer_id", customerId)
       .order("created_at", { ascending: false }),
@@ -317,6 +319,24 @@ export async function getCreditDetail(
     kind: b.kind === "charge" ? "charge" : "bill",
   }));
 
+  const allocations = allocateRepayments(
+    billRows.map((b) => ({
+      id: b.id,
+      credit_number: b.credit_number,
+      seq_no: Number(b.seq_no),
+      created_at: b.created_at,
+      bill_amount: Number(b.bill_amount),
+      down_payment: Number(b.down_payment),
+      paid_amount: Number(b.paid_amount),
+    })),
+    payRows.map((p) => ({
+      id: p.id,
+      created_at: p.created_at,
+      amount: Number(p.amount),
+      discount_amount: Number(p.discount_amount ?? 0),
+    }))
+  );
+
   return {
     ...toAccount(c),
     total_billed: bills.reduce((s, b) => s + b.bill_amount, 0),
@@ -335,6 +355,7 @@ export async function getCreditDetail(
       staff_name: p.received_by ? names.get(p.received_by) ?? null : null,
       discount_by_name: p.discount_by ? names.get(p.discount_by) ?? null : null,
       created_at: p.created_at,
+      allocation: allocations?.get(p.id) ?? null,
     })),
   };
 }

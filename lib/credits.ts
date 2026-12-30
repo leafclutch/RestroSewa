@@ -141,3 +141,81 @@ export function settlementOf(payment: {
     Number(payment.cash_amount) + Number(payment.online_amount) + Number(payment.card_amount);
   return tendered > EPS ? "partial_credit" : "full_credit";
 }
+
+/**
+ * What the customer already owed at the moment a credit bill closed, before that bill
+ * was added. The printed bill is a record of its day, so nothing that happens later may
+ * move this:
+ *   - repayments count only if they came in before the bill;
+ *   - earlier debts are picked by `seq_no` (the order they were entered), not by date,
+ *     because a charge can be backdated and would otherwise change an old bill.
+ */
+export function creditBeforeBill(
+  bill: { seq_no: number; created_at: string },
+  openingBalance: number,
+  credits: { seq_no: number; bill_amount: number; down_payment: number }[],
+  repayments: { created_at: string; amount: number; discount_amount: number }[]
+): number {
+  const at = new Date(bill.created_at).getTime();
+  let owed = Number(openingBalance);
+  for (const c of credits) {
+    if (Number(c.seq_no) < Number(bill.seq_no)) owed += Number(c.bill_amount) - Number(c.down_payment);
+  }
+  for (const r of repayments) {
+    if (new Date(r.created_at).getTime() < at) owed -= Number(r.amount) + Number(r.discount_amount);
+  }
+  return Math.max(0, Math.round(owed * 100) / 100);
+}
+
+export type RepaymentAllocation = {
+  bills: { credit_id: string; credit_number: string; amount: number }[];
+  /** Cleared debt with no bill behind it — the balance the account opened with. */
+  opening: number;
+};
+
+/**
+ * Which bills each repayment went to, keyed by payment id.
+ *
+ * The split isn't stored: `record_credit_payment` only bumps each bill's paid_amount.
+ * So this replays that function's rule — oldest open bill first, over the bills that
+ * existed at the time. If the replay doesn't land on the stored paid_amount of EVERY
+ * bill (e.g. a backdated charge was added after a payment), it returns null: no
+ * breakdown is better than a wrong one.
+ */
+export function allocateRepayments(
+  bills: {
+    id: string;
+    credit_number: string;
+    seq_no: number;
+    created_at: string;
+    bill_amount: number;
+    down_payment: number;
+    paid_amount: number;
+  }[],
+  payments: { id: string; created_at: string; amount: number; discount_amount: number }[]
+): Map<string, RepaymentAllocation> | null {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const time = (s: string) => new Date(s).getTime();
+  const open = bills
+    .map((b) => ({ ...b, at: time(b.created_at), paid: b.down_payment }))
+    .sort((a, b) => a.at - b.at || a.seq_no - b.seq_no);
+  const result = new Map<string, RepaymentAllocation>();
+
+  for (const p of [...payments].sort((a, b) => time(a.created_at) - time(b.created_at))) {
+    let left = round(p.amount + p.discount_amount);
+    const allocation: RepaymentAllocation = { bills: [], opening: 0 };
+    for (const b of open) {
+      if (left <= 0) break;
+      if (b.at > time(p.created_at)) continue;
+      const take = round(Math.min(left, b.bill_amount - b.paid));
+      if (take <= 0) continue;
+      b.paid = round(b.paid + take);
+      left = round(left - take);
+      allocation.bills.push({ credit_id: b.id, credit_number: b.credit_number, amount: take });
+    }
+    allocation.opening = left;
+    result.set(p.id, allocation);
+  }
+
+  return open.every((b) => Math.abs(b.paid - b.paid_amount) <= EPS) ? result : null;
+}

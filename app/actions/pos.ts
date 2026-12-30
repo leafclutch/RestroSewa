@@ -9,6 +9,7 @@ import { WALK_IN_SLOT_COUNT, EXTRA_WALK_IN_MAX, MAX_WALK_IN_NO } from "@/lib/wal
 import { buildVisibilityFilter, getAssignedWorkstationIds, resolveViewerScope } from "@/lib/assignments";
 import { computeCreditStats, settlementOf } from "@/lib/credits";
 import type { BillSettlement, CreditStats } from "@/lib/credits";
+import { creditAtBilling } from "@/lib/credit-at-billing";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { runningSales, NO_RUNNING_SALES, type RunningItem, type RunningSales } from "@/lib/running-sales";
 import { resolveOrderItems } from "@/lib/order-items";
@@ -3087,13 +3088,15 @@ export type PaidBill = {
   items: PaidBillItem[];
   /** Paid in full, or closed with a balance owing. */
   settlement: BillSettlement;
-  /** Present only for a bill that went on credit — the state of that debt NOW. */
+  /** Present only for a bill that went on credit — the debt as it stood that day. */
   credit: {
     credit_number: string;
     customer_name: string;
     customer_phone: string | null;
-    paid_amount: number;
-    balance: number;
+    /** What this bill left unpaid when it closed. */
+    left_on_bill: number;
+    /** What the customer already owed at that moment. Neither moves with later repayments. */
+    previous_due: number;
   } | null;
 };
 
@@ -3123,7 +3126,7 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
   const { data: p } = await (service as any)
     .from("payments")
     .select(
-      "id, bill_number, amount, total_amount, discount_amount, membership_id, cash_amount, online_amount, card_amount, advance_amount, payment_method, created_at, created_by, session_id, restaurant_id, sessions ( type, bill_number, room_stay_id, customer_name, customer_phone, customer_address, restaurant_tables ( number ), rooms ( number, room_type_id ) ), credits ( credit_number, customer_name, customer_phone, paid_amount, balance )"
+      "id, bill_number, amount, total_amount, discount_amount, membership_id, cash_amount, online_amount, card_amount, advance_amount, payment_method, created_at, created_by, session_id, restaurant_id, sessions ( type, bill_number, room_stay_id, customer_name, customer_phone, customer_address, restaurant_tables ( number ), rooms ( number, room_type_id ) ), credits ( credit_number, customer_name, customer_phone, customer_id, seq_no, created_at, bill_amount, down_payment )"
     )
     .eq("id", paymentId)
     .maybeSingle();
@@ -3390,8 +3393,7 @@ export async function getPaidBill(paymentId: string): Promise<PaidBill | { error
           credit_number: credit.credit_number,
           customer_name: credit.customer_name,
           customer_phone: credit.customer_phone ?? null,
-          paid_amount: Number(credit.paid_amount),
-          balance: Number(credit.balance),
+          ...(await creditAtBilling(service, credit)),
         }
       : null,
   };
